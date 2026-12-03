@@ -6,9 +6,8 @@ DssLabelTemplate is a small Windows tool for the label files of a Duivestein war
 printed, shows where it sits on the sheet, lets you edit the label layout, and reprints a damaged label at the unloading belt.
 Sister tool: **[TsDssConverter](https://github.com/Ruu-D/TsDssConverter)** (writes the label CSV files for the warehouse).
 
-> **Status:** version **2.0.1** (2026-11-22): the advanced settings can now be changed in the window, in the *Magic
-> parameters* (see below); 2.0.0 (2026-11-21) was the first customer release in the new look. Printing on the reprint
-> printer (Zebra ZD220) works; real-world use at the customer is going on. Full history: [CHANGELOG.md](CHANGELOG.md).
+> **Status:** version **2.0.1** (2026-11-22) is in use at the customer, and working. The advanced settings can now be
+> changed in the window, in the *Magic parameters* (see below). Full history: [CHANGELOG.md](CHANGELOG.md).
 
 ## At a glance
 
@@ -18,7 +17,7 @@ Sister tool: **[TsDssConverter](https://github.com/Ruu-D/TsDssConverter)** (writ
 - **Looks like the machine software** the operators use all day (SCM Maestro): its colours, its round buttons, its own
   title bar with a clock. F11 shows it full screen.
 - **Dutch, French and English** interface.
-- Files are saved back in their own encoding and line endings; the label CSV itself is never changed.
+- Files are saved back in their own encoding and line endings; the provided label CSV from external software itself is never changed.
 
 ## What it looks like
 
@@ -47,7 +46,8 @@ tapping another label shows that one:
 - **Previews** each label at its real proportions, with arrows to go through all labels, its position and rotation on the
   sheet, and a sheet map with the zero point of the warehouse.
 - **Reprints** a damaged label on any Windows printer (made for a Zebra ZD220): the shown label, a range or all labels, with
-  real scannable QR codes and barcodes. The automatic printing on the label station stays with Duivestein's DSSPrintServer.
+  real scannable QR codes and barcodes. If automatic printing is used from Duivestein, this software does not interfere
+  with their own Duivestein's DSSPrintServer. This tool only adds another ability to print elsewhere.
 
 ## Main milestones
 
@@ -68,8 +68,8 @@ The language and the label size are set in the window. The other settings are st
 `C:\DssLabelTemplate\settings.json`. Since 2.0.1 the **cog** at the top right of the window (next to the "?") opens all
 of them except `PrinterName` in a popup, the *Magic parameters* (the window behind it is dimmed), so nobody has to edit the
 file; the popup changes only these values in the file and they are used at once. `PrinterName` is set by printing once
-with the Windows print dialog. The file can still be edited by hand (up to 2.0.0: Shift+click on the ROGIERS logo); a
-change is used as soon as you click back into the window. The `README.md` in that folder explains each setting.
+with the Windows print dialog. The file `settings.json` can still be edited by hand; a change is used as soon as you
+click back into the window. The `README.md` in that folder explains each setting.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -94,8 +94,7 @@ change is used as soon as you click back into the window. The `README.md` in tha
 
 | From | Question | Status |
 |---|---|---|
-| Customer | The real label size and a printed label to compare the preview with (position point, rotation direction). Still to test: how Duivestein's PrintServer interprets some elements on the label. | **Open** |
-| Reprint station | Scanning the printed QR code and barcode with the real scanner | **Resolved** (tested 2026-11-20): works |
+| Duivestein (Justus) | How Duivestein's PrintServer interprets some elements on the label (considering the XML template file). | **Open** |
 
 ## Technology
 
