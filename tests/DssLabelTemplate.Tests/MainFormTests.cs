@@ -1362,6 +1362,7 @@ public class MainFormTests
             Assert.True(window.Form.IsModified);
             Assert.EndsWith("*", window.Form.Text);
 
+            window.Form.AnswerSaveQuestionForTests = question => true; // not a label file: "save anyway?" Yes
             Assert.True(window.Form.SaveFile());
 
             Assert.False(window.Form.IsModified);
@@ -1369,6 +1370,65 @@ public class MainFormTests
         });
 
         Assert.Equal("new\nline", File.ReadAllText(path)); // the file had LF line endings: it keeps them
+        Assert.Equal("old\nline", File.ReadAllText(MainForm.BackupPath(path))); // the old text is kept next to it
+    }
+
+    [Fact]
+    public void SavingTextThatIsNotALabelFile_AsksFirst_AndNo_WritesNothing()
+    {
+        using var folder = new TempFolder();
+        string path = folder.File("template.xml");
+        File.Copy(Samples.File(Samples.Template), path);
+        string before = File.ReadAllText(path);
+        string? asked = null;
+
+        Sta.Run(() =>
+        {
+            using var window = new Window();
+            window.Form.OpenLabelFiles(path, null);
+            window.Form.AnswerSaveQuestionForTests = question => { asked = question; return false; };
+
+            window.Form.Editor.Text = "<DSSPrintJob><PrintLabel>"; // broken XML (closing nodes deleted by mistake)
+            Assert.False(window.Form.SaveFile());
+            Assert.True(window.Form.IsModified); // still unsaved: the text is not lost either
+
+            window.Form.Editor.Text = "<Something/>"; // XML, but not a label file
+            Assert.False(window.Form.SaveFile());
+        });
+
+        Assert.NotNull(asked);
+        Assert.Contains("<DSSPrintJob>", asked); // the reason is in the question (the last one: wrong outer node)
+        Assert.Equal(before, File.ReadAllText(path)); // untouched
+        Assert.False(File.Exists(MainForm.BackupPath(path))); // and no backup made
+    }
+
+    [Fact]
+    public void SavingAValidLabelFile_AsksNothing_AndKeepsThePreviousVersionAsBak()
+    {
+        using var folder = new TempFolder();
+        string path = folder.File("template.xml");
+        File.Copy(Samples.File(Samples.Template), path);
+        string original = File.ReadAllText(path);
+        string afterFirstSave = "";
+
+        Sta.Run(() =>
+        {
+            using var window = new Window();
+            window.Form.OpenLabelFiles(path, Samples.File(Samples.Csv));
+            window.Form.AnswerSaveQuestionForTests = question => throw new Xunit.Sdk.XunitException("asked: " + question);
+
+            window.Form.Editor.AppendText(" ");
+            Assert.True(window.Form.SaveFile());
+            Assert.Equal(original, File.ReadAllText(MainForm.BackupPath(path))); // first save: the .bak is the original
+            afterFirstSave = File.ReadAllText(path);
+
+            window.Form.Editor.AppendText(" ");
+            Assert.True(window.Form.SaveFile()); // a second save: the .bak is the version of the first save
+        });
+
+        Assert.NotEqual(original, afterFirstSave);
+        Assert.Equal(afterFirstSave, File.ReadAllText(MainForm.BackupPath(path)));
+        Assert.Equal(2, Directory.GetFiles(folder.Path).Length); // the file and its .bak, nothing else (.tmp)
     }
 
     [Fact]

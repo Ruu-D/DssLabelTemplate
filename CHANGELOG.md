@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.2 — 2026-12-25 — safer saving, quotes in the label-csv
+
+- Delivery file: `dist\v2.0.2\DssLabelTemplate.exe`, 54,589,738 bytes, file version 2.0.2.0, SHA-256
+  `2adaccda89fd1844604a74d74fe4b93eec1d87801474605700411f63635b8bca`. Built by `publish.cmd` after all 269 tests passed;
+  started once with a scratch data folder.
+- From a code review Daan asked for (2026-12-25):
+  - **Quotes in a label-csv** (`LabelCsv.SplitLine`): a `"` now starts a quoted field only at the START of a field
+    (spaces before it allowed). Inside a value it is an ordinary character. Before, a description such as `Deur 18" links`
+    or `3/4"` opened a quoted section that swallowed the separators after it, so the rest of the line ended up in the
+    wrong columns (wrong X / Y / text on the label). Properly quoted fields (`"a;b"`, `""` = one quote) work as before.
+  - **Save checks first** (`MainForm.SaveFile`, Daan chose this "safer variant"): before anything is written the text is
+    checked like the preview does (readable XML, outer node `DSSPrintJob`). If it is not a valid label file the user is
+    asked "Dit is geen geldig labelbestand - toch opslaan?" with the reason; **No** (the default button) writes nothing
+    and the text stays in the editor, unsaved.
+  - **A `.bak` of the previous version**: before an existing file is overwritten it is copied to `{name}.bak` next to it
+    (`label.xml.bak`, replaced at every save). If that copy fails, nothing is saved (the usual "could not be saved"
+    message).
+- 269 tests (2 for the quotes, 2 for saving; the old save test now answers the question and checks the `.bak`).
+
 ## 2.0.1 — 2026-11-22 — the Magic parameters
 
 - Daan decided the customer must be able to change the hidden settings without editing `settings.json`, the same as in

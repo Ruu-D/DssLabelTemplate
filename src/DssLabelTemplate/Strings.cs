@@ -258,6 +258,12 @@ internal static class Strings
         $"Le fichier n'a pas pu être enregistré : {reason}",
         $"The file could not be saved: {reason}");
 
+    /// <summary>Asked before saving a text that is not a valid label file (2.0.2, Daan). "No" is the default.</summary>
+    public static string SaveInvalidLabelFileQuestion(string reason) => T(
+        $"Dit is geen geldig labelbestand - toch opslaan?\n\n{reason}",
+        $"Ce n'est pas un fichier d'étiquettes valide - enregistrer quand même ?\n\n{reason}",
+        $"This is not a valid label file - save anyway?\n\n{reason}");
+
     public static string EditorFilesFailed(string folder, string reason) => T(
         $"De bestanden van de teksteditor konden niet worden geschreven in {folder} ({reason}). Het programma stopt.",
         $"Les fichiers de l'éditeur de texte n'ont pas pu être écrits dans {folder} ({reason}). Le programme s'arrête.",

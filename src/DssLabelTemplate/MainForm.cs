@@ -2070,11 +2070,26 @@ internal class MainForm : Form
     }
 
     /// <summary>
+    /// Tests only: answers the yes/no question of <see cref="SaveFile"/> instead of a message box (a message box would
+    /// wait for a click that never comes). Null in the program.
+    /// </summary>
+    internal Func<string, bool>? AnswerSaveQuestionForTests;
+
+    /// <summary>
     /// Saves the editor to the open file, in the same encoding and line endings as it was read. With no file open yet
     /// it asks for a name first. Returns false if nothing was saved.
+    /// Since 2.0.2 (Daan): the text is checked FIRST. If it is not a valid label file (not readable as XML, or the outer
+    /// node is not DSSPrintJob) the user is asked whether to save anyway; "No" (the default button) writes nothing. And
+    /// before the file is overwritten, the old one is copied to "{name}.bak" next to it, so one save can always be undone.
     /// </summary>
     internal bool SaveFile()
     {
+        string? invalidReason = LabelSetBuilder.Build(Editor.Text, null, DateTime.Now).Error;
+        if (invalidReason != null && !AskSaveAnyway(Strings.SaveInvalidLabelFileQuestion(invalidReason)))
+        {
+            return false;
+        }
+
         string? path = _currentFile;
         if (path == null)
         {
@@ -2091,6 +2106,12 @@ internal class MainForm : Form
         TextFileContent how = _loaded ?? new TextFileContent("", new System.Text.UTF8Encoding(false), LineEnding.CrLf);
         try
         {
+            // The old file first to "{name}.bak" (overwriting the previous .bak). If that fails, nothing is written.
+            if (File.Exists(path))
+            {
+                File.Copy(path, BackupPath(path), overwrite: true);
+            }
+
             TextFile.Write(path, Editor.Text, how.Encoding, how.LineEnding);
         }
         catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
@@ -2107,6 +2128,20 @@ internal class MainForm : Form
         RefreshPreview(newFile: false); // pictures with a relative path: the folder may have changed
         RememberFiles();
         return true;
+    }
+
+    /// <summary>The backup of a file that is about to be overwritten: the same name with ".bak" added (label.xml.bak).</summary>
+    internal static string BackupPath(string path) => path + ".bak";
+
+    private bool AskSaveAnyway(string question)
+    {
+        if (AnswerSaveQuestionForTests != null)
+        {
+            return AnswerSaveQuestionForTests(question);
+        }
+
+        return MessageBox.Show(this, question, Strings.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
     }
 
     /// <summary>

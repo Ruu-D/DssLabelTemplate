@@ -34,6 +34,27 @@ public class LabelCsvTests
     }
 
     [Fact]
+    public void AQuoteInsideAValue_IsAnOrdinaryCharacter_AndTheNextFieldsStayInTheirColumns()
+    {
+        LabelCsv csv = LabelCsv.Parse("ID\tDESCRIPTION\tX\tY\n7\tDeur 18\" links\t399\t540\n8\t3/4\"\t10\t20\n", "test.csv");
+
+        Assert.Equal("Deur 18\" links", csv.Rows[0]["DESCRIPTION"]);
+        Assert.Equal("399", csv.Rows[0]["X"]);
+        Assert.Equal("540", csv.Rows[0]["Y"]);
+        Assert.Equal("3/4\"", csv.Rows[1]["DESCRIPTION"]);
+        Assert.Equal("20", csv.Rows[1]["Y"]);
+    }
+
+    [Fact]
+    public void AQuoteAfterSpacesAtTheStartOfAField_StillStartsAQuotedField()
+    {
+        LabelCsv csv = LabelCsv.Parse("A;B;C\n1;  \"x;y\";3\n", "test.csv");
+
+        Assert.Equal("x;y", csv.Rows[0]["B"]);
+        Assert.Equal("3", csv.Rows[0]["C"]);
+    }
+
+    [Fact]
     public void AShortLine_GetsEmptyFields_AndEmptyLinesAreSkipped()
     {
         LabelCsv csv = LabelCsv.Parse("A,B,C\r\n1,2\r\n\r\n", "test.csv");

@@ -67,7 +67,12 @@ internal class LabelCsv
         return semicolons > 0 && semicolons >= commas ? ';' : ',';
     }
 
-    /// <summary>Splits one line. A field between double quotes may contain the separator; "" inside quotes is one quote.</summary>
+    /// <summary>
+    /// Splits one line. A field between double quotes may contain the separator; "" inside quotes is one quote.
+    /// A quote only STARTS a quoted field at the start of the field (spaces before it are allowed). Inside a value it is
+    /// an ordinary character: a description like 18" Front or a size like 3/4" is kept as it is (until 2.0.1 such a
+    /// quote swallowed the separators after it, and the fields of the rest of the line ended up in the wrong columns).
+    /// </summary>
     internal static List<string> SplitLine(string line, char separator)
     {
         var fields = new List<string>();
@@ -93,7 +98,7 @@ internal class LabelCsv
                     field.Append(c);
                 }
             }
-            else if (c == '"')
+            else if (c == '"' && field.ToString().Trim() == "")
             {
                 quoted = true;
             }

@@ -6,8 +6,10 @@ DssLabelTemplate is a small Windows tool for the label files of a Duivestein war
 printed, shows where it sits on the sheet, lets you edit the label layout, and reprints a damaged label at the unloading belt.
 Sister tool: **[TsDssConverter](https://github.com/Ruu-D/TsDssConverter)** (writes the label CSV files for the warehouse).
 
-> **Status:** version **2.0.1** (2026-11-22) is in use at the customer, and working. The advanced settings can now be
-> changed in the window, in the *Magic parameters* (see below). Full history: [CHANGELOG.md](CHANGELOG.md).
+> **Status:** version **2.0.2** (2026-12-25): safer saving (a text that is not a valid label file is only saved after a
+> confirmation, and the previous version is kept as a `.bak`) and a fix for `"` inside label-csv values. Version 2.0.1
+> (2026-11-22) is in use at the customer, and working; since then the advanced settings can be changed in the window, in
+> the *Magic parameters* (see below). Full history: [CHANGELOG.md](CHANGELOG.md).
 
 ## At a glance
 
