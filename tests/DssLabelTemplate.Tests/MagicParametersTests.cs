@@ -6,12 +6,12 @@ namespace DssLabelTemplate.Tests;
 /// </summary>
 public class MagicParametersTests
 {
-    // The settings the popup must show, in the order of Daan's mockup (SettingsTests checks that these are exactly the
-    // settings that are not in the window).
+    // The settings the popup must show, in the order of Daan's mockup: the settings that are not in the window (SettingsTests
+    // checks that list) plus PrinterName (2.1.0), which the window's print dialog also sets.
     private static readonly string[] PopupSettings =
     {
-        "SheetRotationInViewer", "ShowLabelRotation", "ShowBoardByDefault", "RowHeightCSV",
-        "PrintLabelWithRotation", "HideWindowsPrintDialog", "LabelDirection", "SheetReferenceCorner",
+        "NumberOfColumns", "LabelCsvFolder", "SheetRotationInViewer", "ShowLabelRotation", "ShowBoardByDefault", "CncSideInBoardView",
+        "RowHeightCSV", "RowHeightCSVFolder", "PrinterName", "PrintLabelWithRotation", "HideWindowsPrintDialog", "LabelDirection", "SheetReferenceCorner",
     };
 
     /// <summary>A window with fake settings, shown invisibly; with a data folder only when a test needs settings.json.</summary>
@@ -70,9 +70,12 @@ public class MagicParametersTests
         {
             var settings = new AppSettings
             {
+                NumberOfColumns = 3,
+                LabelCsvFolder = @"C:\Labels",
                 SheetRotationInViewer = 180,
                 ShowLabelRotation = true,
                 ShowBoardByDefault = true,
+                CncSideInBoardView = "Right",
                 RowHeightCSV = 150,
                 PrintLabelWithRotation = true,
                 HideWindowsPrintDialog = true,
@@ -91,9 +94,12 @@ public class MagicParametersTests
             Assert.Equal(3, popup.Rows.Count(row => row.GroupTitle != null)); // display, printing, machine
             Assert.Equal("Magic parameters", popup.TitleLabel.Text);
 
+            Assert.Equal(3, ((MagicParametersPopup.Choice)popup.NumberOfColumnsBox.SelectedItem!).Value);
+            Assert.Equal(@"C:\Labels", popup.CsvFolderBox.Text);
             Assert.Equal(180, ((MagicParametersPopup.Choice)popup.SheetRotationBox.SelectedItem!).Value);
             Assert.True(popup.ShowLabelRotationBox.Checked);
             Assert.True(popup.ShowBoardBox.Checked);
+            Assert.Equal("Right", ((MagicParametersPopup.Choice)popup.CncSideBox.SelectedItem!).Value);
             Assert.Equal(150, popup.CsvSizeBox.Value);
             Assert.True(popup.PrintRotationBox.Checked);
             Assert.True(popup.HidePrintDialogBox.Checked);
@@ -157,10 +163,14 @@ public class MagicParametersTests
             form.OpenMagicParameters();
             MagicParametersPopup popup = form.MagicParameters!;
 
+            popup.NumberOfColumnsBox.SelectedIndex = 1;    // 3 columns
+            popup.CsvFolderBox.Text = folder.Path;         // a folder that exists: the column reads it
             popup.SheetRotationBox.SelectedIndex = 3;      // 90° clockwise = -90
             popup.ShowLabelRotationBox.Checked = true;
             popup.ShowBoardBox.Checked = true;
+            popup.CncSideBox.SelectedIndex = 3;            // Top
             popup.CsvSizeBox.Value = 200;
+            popup.CsvFolderSizeBox.Value = 140;
             popup.PrintRotationBox.Checked = true;
             popup.HidePrintDialogBox.Checked = true;
             popup.LabelDirectionBox.SelectedIndex = 1;     // CW
@@ -172,15 +182,23 @@ public class MagicParametersTests
 
             // Used at once by the window ...
             Assert.Equal(-90, window.Settings.SheetRotationInViewer);
+            Assert.True(form.CsvFolder.Visible);           // the 3-column view at once
+            Assert.Equal(folder.Path, form.CsvFolder.Folder);
             Assert.Equal(200, window.Settings.RowHeightCSV);
+            Assert.Equal(140, form.CsvFolder.Tiles.SizePercent); // the tiles at once
             Assert.Equal(AppSettings.Clockwise, window.Settings.LabelDirection);
+            Assert.Equal(CncSide.Top, form.Board.CncSide);
 
             // ... and in the file, where the rest stayed as it was.
             AppSettings read = SettingsStore.Load(path);
+            Assert.Equal(3, read.NumberOfColumns);
+            Assert.Equal(folder.Path, read.LabelCsvFolder);
             Assert.Equal(-90, read.SheetRotationInViewer);
             Assert.True(read.ShowLabelRotation);
             Assert.True(read.ShowBoardByDefault);
+            Assert.Equal("Top", read.CncSideInBoardView);
             Assert.Equal(200, read.RowHeightCSV);
+            Assert.Equal(140, read.RowHeightCSVFolder);
             Assert.True(read.PrintLabelWithRotation);
             Assert.True(read.HideWindowsPrintDialog);
             Assert.Equal(AppSettings.Clockwise, read.LabelDirection);
@@ -188,6 +206,217 @@ public class MagicParametersTests
             Assert.Equal("fr", read.Language);
             Assert.Equal(60, read.LabelLength);
         });
+    }
+
+    [Theory]
+    [InlineData(AppLanguage.Dutch)]
+    [InlineData(AppLanguage.French)]
+    [InlineData(AppLanguage.English)]
+    public void TheChoices_AreRadioButtons_WhoseTextsAreNotCutOff(AppLanguage language)
+    {
+        Sta.Run(() =>
+        {
+            using var scope = new LanguageScope(language);
+            using var window = new Window(new AppSettings { SheetRotationInViewer = 90 });
+            MainForm form = window.Form;
+            form.Size = form.MinimumSize; // the narrowest popup: the texts must wrap, not be cut off
+            window.Pump();
+            form.OpenMagicParameters();
+            window.Pump();
+            MagicParametersPopup popup = form.MagicParameters!;
+
+            var radios = popup.Rows.Where(row => row.Field is RadioChoices).Select(row => row.Key).ToArray();
+            Assert.Equal(new[] { nameof(AppSettings.NumberOfColumns), nameof(AppSettings.SheetRotationInViewer), nameof(AppSettings.CncSideInBoardView), nameof(AppSettings.LabelDirection), nameof(AppSettings.SheetReferenceCorner) }, radios);
+            Assert.Same(popup.NumberOfColumnsBox.Buttons[0], form.ActiveControl); // the first row, on the chosen choice
+
+            foreach (RadioChoices choices in new[] { popup.NumberOfColumnsBox, popup.SheetRotationBox, popup.CncSideBox, popup.LabelDirectionBox, popup.ReferenceCornerBox })
+            {
+                Assert.Single(choices.Buttons, button => button.Checked);
+                foreach (FluentRadioButton button in choices.Buttons)
+                {
+                    Assert.True(button.Bottom <= choices.ClientSize.Height, $"'{button.Text}' sticks out of its row");
+                    Assert.True(button.GetPreferredSize(new Size(button.Width, 0)).Height <= button.Height, $"'{button.Text}' is cut off");
+                }
+            }
+
+            // A click on another choice is what Save takes.
+            Assert.Equal(90, popup.ReadValues().SheetRotationInViewer);
+            popup.SheetRotationBox.Buttons[2].PerformClick(); // 180°
+            popup.LabelDirectionBox.Buttons[1].PerformClick(); // clockwise
+            Assert.Equal(180, popup.ReadValues().SheetRotationInViewer);
+            Assert.False(popup.SheetRotationBox.Buttons[1].Checked);
+            Assert.Equal(AppSettings.Clockwise, popup.ReadValues().LabelDirection);
+            popup.ReferenceCornerBox.Buttons[3].PerformClick(); // Rechtsboven
+            Assert.Equal("Rechtsboven", popup.ReadValues().SheetReferenceCorner);
+        });
+    }
+
+    [Fact]
+    public void ThePrinter_IsADropDown_WithTheDefaultPrinterFirst_AndKeepsAPrinterThatIsNotInstalled()
+    {
+        Sta.Run(() =>
+        {
+            using var window = new Window(new AppSettings { PrinterName = "Old Zebra" });
+            window.Form.OpenMagicParameters();
+            window.Pump();
+            MagicParametersPopup popup = window.Form.MagicParameters!;
+
+            popup.FillPrinters("Old Zebra", new[] { "ZDesigner ZD220-203dpi ZPL", "Microsoft Print to PDF" });
+            string[] shown = popup.PrinterBox.Items.Cast<MagicParametersPopup.Choice>().Select(choice => choice.Text).ToArray();
+            Assert.Equal(new[] { Strings.DefaultPrinterChoice, "ZDesigner ZD220-203dpi ZPL", "Microsoft Print to PDF", Strings.PrinterNotInstalled("Old Zebra") }, shown);
+            Assert.Equal(3, popup.PrinterBox.SelectedIndex);
+            Assert.Equal("Old Zebra", popup.ReadValues().PrinterName); // opening and saving does not throw it away
+
+            popup.PrinterBox.SelectedIndex = 0;
+            Assert.Equal("", popup.ReadValues().PrinterName); // the default printer = empty
+
+            // Another printer chosen and saved: used by the window at once (Print uses it).
+            popup.PrinterBox.SelectedIndex = 1;
+            popup.SavePill.PerformClick();
+            window.Pump();
+            Assert.Null(window.Form.MagicParameters);
+            Assert.Equal("ZDesigner ZD220-203dpi ZPL", window.Settings.PrinterName);
+        });
+    }
+
+    [Fact]
+    public void TheNumberOfColumns_ExplainsBothChoices()
+    {
+        foreach (AppLanguage language in new[] { AppLanguage.Dutch, AppLanguage.French, AppLanguage.English })
+        {
+            using var scope = new LanguageScope(language);
+            string[] lines = Strings.NumberOfColumnsHint.Split('\n');
+            Assert.Equal(2, lines.Length);
+            Assert.StartsWith("2", lines[0]);
+            Assert.StartsWith("3", lines[1]);
+        }
+    }
+
+    [Fact]
+    public void TheLabelCsvFolder_IsOnlyShownWithThreeColumns_AndTheRowsBelowMoveUp()
+    {
+        Sta.Run(() =>
+        {
+            using var window = new Window(new AppSettings { LabelCsvFolder = @"C:\Labels" });
+            MainForm form = window.Form;
+            form.OpenMagicParameters();
+            window.Pump();
+            MagicParametersPopup popup = form.MagicParameters!;
+            ParameterRow folderRow = popup.Rows.Single(row => row.Key == nameof(AppSettings.LabelCsvFolder));
+            ParameterRow rotationRow = popup.Rows.Single(row => row.Key == nameof(AppSettings.SheetRotationInViewer));
+            ParameterRow columnsRow = popup.Rows.Single(row => row.Key == nameof(AppSettings.NumberOfColumns));
+
+            // 2 columns (the default): no folder row, the rotation right under the number of columns.
+            Assert.False(folderRow.Shown);
+            Assert.False(folderRow.Field.Visible);
+            Assert.False(folderRow.Caption.Visible);
+            int rotationTop = rotationRow.Caption.Top;
+            Assert.True(rotationTop > columnsRow.Field.Bottom);
+
+            // 3 columns: the folder row appears between them, the rotation moves down.
+            popup.NumberOfColumnsBox.Buttons[1].PerformClick();
+            window.Pump();
+            Assert.True(folderRow.Shown);
+            Assert.True(folderRow.Field.Visible);
+            Assert.True(folderRow.Caption.Top > columnsRow.Field.Bottom - 1);
+            Assert.True(rotationRow.Caption.Top > folderRow.Field.Bottom);
+
+            // Back to 2: hidden again, and the folder typed is still saved.
+            popup.NumberOfColumnsBox.Buttons[0].PerformClick();
+            window.Pump();
+            Assert.False(folderRow.Field.Visible);
+            Assert.Equal(rotationTop, rotationRow.Caption.Top);
+            Assert.Equal(@"C:\Labels", popup.ReadValues().LabelCsvFolder);
+        });
+    }
+
+    [Fact]
+    public void TheSizeOfTheLabelCsvTiles_IsASliderRightUnderTheCsvTable_OnlyShownWithThreeColumns()
+    {
+        Sta.Run(() =>
+        {
+            using var window = new Window(new AppSettings { RowHeightCSVFolder = 150 });
+            MainForm form = window.Form;
+            form.OpenMagicParameters();
+            window.Pump();
+            MagicParametersPopup popup = form.MagicParameters!;
+            ParameterRow tilesRow = popup.Rows.Single(row => row.Key == nameof(AppSettings.RowHeightCSVFolder));
+            ParameterRow tableRow = popup.Rows.Single(row => row.Key == nameof(AppSettings.RowHeightCSV));
+            ParameterRow printerRow = popup.Rows.Single(row => row.Key == nameof(AppSettings.PrinterName));
+            Assert.Equal(popup.Rows.IndexOf(tableRow) + 1, popup.Rows.IndexOf(tilesRow)); // right under RowHeightCSV
+
+            // Both sliders: 70 – 200 with 100 in the middle.
+            foreach (PercentSlider slider in new[] { popup.CsvSizeBox, popup.CsvFolderSizeBox })
+            {
+                Assert.Equal(70, slider.Minimum);
+                Assert.Equal(200, slider.Maximum);
+                Assert.Equal(100, slider.Middle);
+            }
+
+            Assert.Equal(150, popup.CsvFolderSizeBox.Value);
+
+            // 2 columns (the default): hidden (Daan), the printer group right under the table's slider.
+            Assert.False(tilesRow.Shown);
+            Assert.False(tilesRow.Field.Visible);
+            int printerTop = printerRow.Caption.Top;
+
+            // 3 columns: shown under the table's slider, the rows below move down.
+            popup.NumberOfColumnsBox.Buttons[1].PerformClick();
+            window.Pump();
+            Assert.True(tilesRow.Field.Visible);
+            Assert.True(tilesRow.Caption.Top > tableRow.Field.Bottom - 1);
+            Assert.True(printerRow.Caption.Top > printerTop);
+
+            // The value is saved either way.
+            popup.CsvFolderSizeBox.Value = 180;
+            popup.NumberOfColumnsBox.Buttons[0].PerformClick();
+            window.Pump();
+            Assert.False(tilesRow.Field.Visible);
+            Assert.Equal(printerTop, printerRow.Caption.Top);
+            Assert.Equal(180, popup.ReadValues().RowHeightCSVFolder);
+        });
+    }
+
+    [Fact]
+    public void TheSizeOfTheCsvTable_IsASlider_With100PercentInTheMiddle_AndStepsOf10()
+    {
+        Sta.Run(() =>
+        {
+            using var window = new Window(new AppSettings { RowHeightCSV = 155 }); // between two steps (a hand edit)
+            window.Form.OpenMagicParameters();
+            window.Pump();
+            PercentSlider slider = window.Form.MagicParameters!.CsvSizeBox;
+
+            Assert.Equal(155, slider.Value); // kept as it is until it is moved
+            Assert.Equal(155, window.Form.MagicParameters!.ReadValues().RowHeightCSV);
+
+            // 100 % in the middle of the track, 70 % and 200 % at its ends.
+            float left = slider.XOf(AppSettings.MinimumCsvRowSize), right = slider.XOf(AppSettings.MaximumCsvRowSize);
+            Assert.InRange(slider.XOf(100) - (left + right) / 2, -1, 1);
+            Assert.Equal(100, slider.ValueAt((int)Math.Round(slider.XOf(100))));
+            Assert.Equal(AppSettings.MinimumCsvRowSize, slider.ValueAt(0));
+            Assert.Equal(AppSettings.MaximumCsvRowSize, slider.ValueAt(slider.Width));
+            Assert.All(Enumerable.Range(0, slider.Width), x => Assert.Equal(0, slider.ValueAt(x) % 10));
+            Assert.True(slider.Right <= window.Form.MagicParameters!.WhitePanel.ClientSize.Width);
+
+            // The arrow keys: steps of 10 (a value between two steps goes to the next step).
+            slider.Focus();
+            SendKey(slider, Keys.Right);
+            Assert.Equal(160, slider.Value);
+            SendKey(slider, Keys.Left);
+            SendKey(slider, Keys.Left);
+            Assert.Equal(140, slider.Value);
+            SendKey(slider, Keys.End);
+            Assert.Equal(AppSettings.MaximumCsvRowSize, slider.Value);
+            SendKey(slider, Keys.Right);
+            Assert.Equal(AppSettings.MaximumCsvRowSize, slider.Value); // not past the end
+            SendKey(slider, Keys.Home);
+            Assert.Equal(AppSettings.MinimumCsvRowSize, slider.Value);
+        });
+
+        static void SendKey(PercentSlider slider, Keys key) =>
+            typeof(Control).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(slider, new object[] { new KeyEventArgs(key) });
     }
 
     [Theory]
@@ -250,9 +479,9 @@ public class MagicParametersTests
             Assert.InRange(popup.Top - (overlay.Height - popup.Bottom), -1, 1);
 
             // The rows: one under the other, the text left of the field, everything inside the white panel's width.
-            RoundedWhitePanel panel = popup.WhitePanel;
+            WhiteRowsPanel panel = popup.WhitePanel;
             int previousBottom = int.MinValue;
-            foreach (ParameterRow row in popup.Rows)
+            foreach (ParameterRow row in popup.Rows.Where(row => row.Shown))
             {
                 if (row.GroupTitle != null)
                 {
@@ -266,8 +495,7 @@ public class MagicParametersTests
                 Assert.True(row.KeyTag.Right <= row.Field.Left, $"the tag of {row.Key} runs into its field");
                 Assert.True(row.Caption.GetPreferredSize(new Size(row.Caption.Width, 0)).Height <= row.Caption.Height, $"'{row.Caption.Text}' is cut off");
                 Assert.True(row.Hint.GetPreferredSize(new Size(row.Hint.Width, 0)).Height <= row.Hint.Height, $"'{row.Hint.Text}' is cut off");
-                Control last = row.After ?? row.Field;
-                Assert.True(last.Right <= panel.ClientSize.Width, $"the field of {row.Key} sticks out of the panel");
+                Assert.True(row.Field.Right <= panel.ClientSize.Width, $"the field of {row.Key} sticks out of the panel");
                 previousBottom = Math.Max(row.Hint.Bottom, row.Field.Bottom);
             }
 

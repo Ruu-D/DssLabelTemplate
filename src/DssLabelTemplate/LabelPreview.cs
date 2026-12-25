@@ -336,20 +336,25 @@ internal class LabelPreview : Control
         LabelItem shown = labels[shownIndex];
         float length = (float)shown.SheetLength!.Value, width = (float)shown.SheetWidth!.Value;
         int turns = QuarterTurns(sheetRotation);
+        RectangleF sheet = SheetRectangle(area, length, width, turns);
 
-        // Two opposite corners of the sheet, wherever the turn puts them.
-        PointF corner1 = MapPoint(area, length, width, turns, 0, 0);
-        PointF corner2 = MapPoint(area, length, width, turns, length, width);
-        RectangleF sheet = RectangleF.FromLTRB(Math.Min(corner1.X, corner2.X), Math.Min(corner1.Y, corner2.Y),
-            Math.Max(corner1.X, corner2.X), Math.Max(corner1.Y, corner2.Y));
-
-        // The sheet: white on the grey work area, with a grey shadow below it (Maestro skin, 2.0.0).
+        // The sheet: white on the grey work area, with a navy border just OUTSIDE it (2.1.0, Daan's mockup "DssLabelTemplate
+        // sheet border in board view", solution B: like the ring around the shown label, it never covers a label at the
+        // edge) and a grey shadow below the whole (Maestro skin, 2.0.0).
         float shadow = control.LogicalToDeviceUnits(ShadowOffset);
+        float border = SheetBorderWidth(sheet);
+        RectangleF outer = RectangleF.Inflate(sheet, border, border);
         using (var shade = new SolidBrush(Theme.Shadow))
+        using (var navy = new SolidBrush(Theme.ButtonNavy))
         using (var white = new SolidBrush(Theme.White))
         {
-            g.FillRectangle(shade, sheet.X, sheet.Y + shadow, sheet.Width, sheet.Height);
+            // On whole pixels (no smoothing): the border is then a sharp line of exactly `border` pixels, not a blur.
+            SmoothingMode smoothing = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.None;
+            g.FillRectangle(shade, outer.X, outer.Y + shadow, outer.Width, outer.Height);
+            g.FillRectangle(navy, outer);
             g.FillRectangle(white, sheet);
+            g.SmoothingMode = smoothing;
         }
 
         // The other labels first in light blue, the shown one last in navy with a light-blue ring (on top).
@@ -476,6 +481,31 @@ internal class LabelPreview : Control
         bool fromRight = corner is SheetCorner.BottomRight or SheetCorner.TopRight;
         bool fromTop = corner is SheetCorner.TopLeft or SheetCorner.TopRight;
         return (fromRight ? length - x : x, fromTop ? width - y : y);
+    }
+
+    /// <summary>
+    /// Where the whole sheet lands in the map (in the middle of <paramref name="area"/>, as big as fits, turned): from two
+    /// opposite corners, wherever the turn puts them. The board places its CNC sign next to it.
+    /// </summary>
+    /// <summary>The navy border is <see cref="SheetBorder"/> px thick for a sheet drawn <see cref="SheetBorderReference"/> px long (at 100%).</summary>
+    internal const float SheetBorder = 2;
+    internal const float SheetBorderReference = 900;
+
+    /// <summary>
+    /// How thick the navy border around a sheet drawn as <paramref name="sheet"/> is, in pixels: it grows with the sheet
+    /// (Daan: "scale accordingly to the size"), 2 px at 100% for a sheet of about the board's size (its long side 900 px),
+    /// thinner on the small sheet map, never under 1 pixel; whole pixels, so the line stays sharp. Pixels against pixels,
+    /// so the screen's scaling is in it already.
+    /// </summary>
+    internal static float SheetBorderWidth(RectangleF sheet) =>
+        Math.Max(1f, MathF.Round(SheetBorder * Math.Max(sheet.Width, sheet.Height) / SheetBorderReference));
+
+    internal static RectangleF SheetRectangle(RectangleF area, float length, float width, int turns)
+    {
+        PointF corner1 = MapPoint(area, length, width, turns, 0, 0);
+        PointF corner2 = MapPoint(area, length, width, turns, length, width);
+        return RectangleF.FromLTRB(Math.Min(corner1.X, corner2.X), Math.Min(corner1.Y, corner2.Y),
+            Math.Max(corner1.X, corner2.X), Math.Max(corner1.Y, corner2.Y));
     }
 
     /// <summary>The number of quarter turns counter-clockwise (0 – 3) for a rotation in degrees: -90 = 3, 180 = 2, 360 = 0.</summary>

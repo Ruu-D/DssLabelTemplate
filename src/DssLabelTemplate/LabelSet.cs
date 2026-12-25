@@ -77,6 +77,9 @@ internal class LabelVariables
         return Variable.Replace(text, match => Lookup(match.Groups[1].Value) ?? match.Value);
     }
 
+    /// <summary>The value of a column of the csv line, trimmed; empty when there is no csv line or no such column.</summary>
+    public string Column(string name) => _row != null && _row.TryGetValue(name, out string? value) ? value.Trim() : "";
+
     /// <summary>True when these values come from a csv line (a template with its label-csv).</summary>
     public bool HasCsvLine => _row != null;
 
@@ -120,6 +123,12 @@ internal class LabelItem
     public int Rotation { get; }
     public double? SheetLength { get; }
     public double? SheetWidth { get; }
+
+    /// <summary>
+    /// The name of the sheet from the csv (column SHEET of TsDssConverter, e.g. "Melamine_08#01"): shown in the sheet tile
+    /// below its size (2.1.0, Daan). Empty for a label-xml or a csv without that column.
+    /// </summary>
+    public string SheetName => Variables.Column("SHEET");
 
     /// <summary>The csv line this label was made from (0 = the first line after the header); null for a label-xml.</summary>
     public int? CsvRow { get; }

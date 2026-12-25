@@ -463,6 +463,348 @@ internal class FluentCheckBox : CheckBox
 }
 
 /// <summary>
+/// A radio button in the look of <see cref="FluentCheckBox"/> (2.1.0, the choices of the Magic parameters): a white circle
+/// with a navy border, chosen a navy border with a navy dot inside. The text WRAPS word by word when it is wider than the
+/// button (the right column of the popup can be narrow), so it is never cut off; the circle stays next to the first line.
+/// </summary>
+internal class FluentRadioButton : RadioButton
+{
+    private const int CircleSize = 22; // at 100%: the circle (18, as big as the check box) and room for the focus ring
+    private const int TextGap = 8;     // between the circle and the text, at 100%
+
+    private const TextFormatFlags TextFlags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.WordBreak;
+
+    private bool _hover;
+
+    public FluentRadioButton()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Cursor = Cursors.Hand;
+    }
+
+    /// <summary>The height this button needs at this width: the text wrapped in the room right of the circle.</summary>
+    public override Size GetPreferredSize(Size proposedSize)
+    {
+        int circle = LogicalToDeviceUnits(CircleSize);
+        int textLeft = circle + LogicalToDeviceUnits(TextGap);
+        int room = proposedSize.Width > textLeft ? proposedSize.Width - textLeft : int.MaxValue;
+        Size text = TextRenderer.MeasureText(Text, Font, new Size(room, int.MaxValue), TextFlags);
+        int lineHeight = TextRenderer.MeasureText("Ag", Font, Size.Empty, TextFlags).Height;
+        int textTop = LogicalToDeviceUnits(2) + (Math.Max(circle, lineHeight) - lineHeight) / 2; // as in OnPaint
+        int height = Math.Max(LogicalToDeviceUnits(2) + circle, textTop + text.Height) + LogicalToDeviceUnits(2);
+        return new Size(textLeft + text.Width + LogicalToDeviceUnits(2), height);
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        _hover = true;
+        Invalidate();
+        base.OnMouseEnter(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hover = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnCheckedChanged(EventArgs e)
+    {
+        Invalidate();
+        base.OnCheckedChanged(e);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        Invalidate();
+        base.OnGotFocus(e);
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        Invalidate();
+        base.OnLostFocus(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(FluentDrawing.BehindColor(this));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        int circle = LogicalToDeviceUnits(CircleSize);
+        int textLeft = circle + LogicalToDeviceUnits(TextGap);
+        int lineHeight = TextRenderer.MeasureText("Ag", Font, Size.Empty, TextFlags).Height;
+        int middle = LogicalToDeviceUnits(2) + Math.Max(circle, lineHeight) / 2; // of the circle and the first line
+        int top = middle - lineHeight / 2;
+
+        // The circle in the middle of the first line of text (a little in from the left: room for the focus ring).
+        float inset = LogicalToDeviceUnits(2);
+        float circleTop = middle - circle / 2f;
+        var outline = new RectangleF(inset + 0.5f, circleTop + 0.5f, circle - 2 * inset - 1, circle - 2 * inset - 1);
+        float penWidth = Math.Max(1f, 1.5f * DeviceDpi / 96f);
+        using (var fill = new SolidBrush(_hover && !Checked ? Theme.Field : Theme.White))
+        using (var pen = new Pen(_hover && Checked ? Theme.ButtonNavyHover : Theme.ButtonNavy, penWidth))
+        {
+            g.FillEllipse(fill, outline);
+            g.DrawEllipse(pen, outline);
+        }
+
+        if (Checked)
+        {
+            float dot = outline.Width * 0.5f;
+            using var navy = new SolidBrush(_hover ? Theme.ButtonNavyHover : Theme.ButtonNavy);
+            g.FillEllipse(navy, outline.Left + (outline.Width - dot) / 2f, outline.Top + (outline.Height - dot) / 2f, dot, dot);
+        }
+
+        var textArea = new Rectangle(textLeft, top, Math.Max(0, Width - textLeft), Math.Max(0, Height - top));
+        TextRenderer.DrawText(g, Text, Font, textArea, ForeColor, TextFlags | TextFormatFlags.EndEllipsis);
+
+        if (Focused && ShowFocusCues)
+        {
+            using var ringPen = new Pen(Theme.Navy, 1.5f);
+            g.DrawEllipse(ringPen, outline.Left - inset + 0.5f, outline.Top - inset + 0.5f, outline.Width + 2 * inset - 1, outline.Height + 2 * inset - 1);
+        }
+    }
+}
+
+/// <summary>
+/// A slider for a percentage (2.1.0, Daan: the size of the CSV table in the Magic parameters): <see cref="Middle"/> (100 %)
+/// sits in the middle of the track with a small mark, <see cref="Minimum"/> at the left end and <see cref="Maximum"/> at the
+/// right end, so each half has its own scale (50 – 100 left, 100 – 300 right). The value is written at the right of the
+/// track. Steps of 10 with the mouse and the arrow keys; Home / End go to the ends; a double click goes back to the middle.
+/// A value between two steps (typed in settings.json) stays as it is until the slider is moved.
+/// </summary>
+internal class PercentSlider : Control
+{
+    private const int ThumbSize = 18;      // at 100%
+    private const int TrackThickness = 4;  // at 100%
+    private const int MarkHeight = 14;     // the mark in the middle, at 100%
+    private const int TextGap = 14;        // between the track and the value, at 100%
+    private const int Step = 10;
+
+    internal int Minimum = 50;
+    internal int Maximum = 300;
+    internal int Middle = 100;
+
+    private int _value = 100;
+    private bool _hover;
+    private bool _dragging;
+
+    public PercentSlider()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardDoubleClick, true);
+        TabStop = true;
+        Cursor = Cursors.Hand;
+        BackColor = Theme.White;
+        AccessibleRole = AccessibleRole.Slider;
+    }
+
+    /// <summary>The percentage, always between <see cref="Minimum"/> and <see cref="Maximum"/>.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal int Value
+    {
+        get => _value;
+        set
+        {
+            int clamped = Math.Clamp(value, Minimum, Maximum);
+            if (clamped != _value)
+            {
+                _value = clamped;
+                AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
+                Invalidate();
+            }
+        }
+    }
+
+    /// <summary>The part of the control the track runs over (left end to right end, in pixels).</summary>
+    private (float Left, float Right) Track()
+    {
+        int text = TextRenderer.MeasureText($"{Maximum} %", Font).Width;
+        float half = LogicalToDeviceUnits(ThumbSize) / 2f + LogicalToDeviceUnits(4); // room for the focus ring at an end
+        float right = Math.Max(half + 1, Width - text - LogicalToDeviceUnits(TextGap) - half);
+        return (half, right);
+    }
+
+    /// <summary>Where a value sits on the track: the middle value in the middle, each half on its own scale.</summary>
+    internal float XOf(int value)
+    {
+        (float left, float right) = Track();
+        double share = value <= Middle
+            ? 0.5 * (value - Minimum) / (Middle - Minimum)
+            : 0.5 + 0.5 * (value - Middle) / (Maximum - Middle);
+        return left + (float)share * (right - left);
+    }
+
+    /// <summary>The value at a place on the track, in steps of 10.</summary>
+    internal int ValueAt(int x)
+    {
+        (float left, float right) = Track();
+        double share = Math.Clamp((x - left) / (right - left), 0, 1);
+        double value = share <= 0.5
+            ? Minimum + share / 0.5 * (Middle - Minimum)
+            : Middle + (share - 0.5) / 0.5 * (Maximum - Middle);
+        return Math.Clamp((int)Math.Round(value / Step) * Step, Minimum, Maximum);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left)
+        {
+            Focus();
+            _dragging = true;
+            Capture = true;
+            Value = ValueAt(e.X);
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_dragging)
+        {
+            Value = ValueAt(e.X);
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        _dragging = false;
+        Capture = false;
+    }
+
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        Value = Middle; // back to 100 %
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        _hover = true;
+        Invalidate();
+        base.OnMouseEnter(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hover = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        Invalidate();
+        base.OnGotFocus(e);
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        Invalidate();
+        base.OnLostFocus(e);
+    }
+
+    protected override bool IsInputKey(Keys keyData)
+    {
+        switch (keyData)
+        {
+            case Keys.Left:
+            case Keys.Right:
+            case Keys.Up:
+            case Keys.Down:
+            case Keys.Home:
+            case Keys.End:
+                return true;
+            default:
+                return base.IsInputKey(keyData);
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        switch (e.KeyCode)
+        {
+            case Keys.Left:
+            case Keys.Down:
+                Value = (Value - 1) / Step * Step; // 155 → 150, 150 → 140
+                e.Handled = true;
+                break;
+            case Keys.Right:
+            case Keys.Up:
+                Value = (Value / Step + 1) * Step; // 155 → 160, 150 → 160
+                e.Handled = true;
+                break;
+            case Keys.Home:
+                Value = Minimum;
+                e.Handled = true;
+                break;
+            case Keys.End:
+                Value = Maximum;
+                e.Handled = true;
+                break;
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(FluentDrawing.BehindColor(this));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        (float left, float right) = Track();
+        float middle = Height / 2f;
+        float middleX = XOf(Middle);
+        float thumbX = XOf(Value);
+
+        // The track in grey, the part between 100 % and the value in navy.
+        using (var grey = new Pen(Theme.Separator, LogicalToDeviceUnits(TrackThickness)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        {
+            g.DrawLine(grey, left, middle, right, middle);
+        }
+
+        if (Math.Abs(thumbX - middleX) > 0.5f)
+        {
+            using var navy = new Pen(Theme.ButtonNavy, LogicalToDeviceUnits(TrackThickness)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(navy, middleX, middle, thumbX, middle);
+        }
+
+        // The mark at 100 %.
+        float mark = LogicalToDeviceUnits(MarkHeight) / 2f;
+        using (var markPen = new Pen(Theme.TextSoft, Math.Max(1f, 2f * DeviceDpi / 96f)))
+        {
+            g.DrawLine(markPen, middleX, middle - mark, middleX, middle + mark);
+        }
+
+        // The thumb: a navy disc with a white ring (lighter navy under the mouse or while dragging).
+        float thumb = LogicalToDeviceUnits(ThumbSize);
+        var disc = new RectangleF(thumbX - thumb / 2f, middle - thumb / 2f, thumb, thumb);
+        using (var fill = new SolidBrush(_hover || _dragging ? Theme.ButtonNavyHover : Theme.ButtonNavy))
+        using (var ring = new Pen(Theme.White, Math.Max(1f, 2f * DeviceDpi / 96f)))
+        {
+            g.FillEllipse(fill, disc);
+            g.DrawEllipse(ring, RectangleF.Inflate(disc, -ring.Width, -ring.Width));
+        }
+
+        if (Focused && ShowFocusCues)
+        {
+            float grow = LogicalToDeviceUnits(3);
+            using var focus = new Pen(Theme.Navy, 1.5f);
+            g.DrawEllipse(focus, RectangleF.Inflate(disc, grow, grow));
+        }
+
+        // The value at the right.
+        var textArea = new Rectangle((int)(right + thumb / 2f + LogicalToDeviceUnits(TextGap) / 2f), 0, Width, Height);
+        textArea.Width = Math.Max(0, Width - textArea.Left);
+        TextRenderer.DrawText(g, $"{Value} %", Font, textArea, ForeColor, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+    }
+}
+
+/// <summary>
 /// A frame around one control: rounded border, and a dark blue line at the bottom while the control has the focus.
 /// The control inside stays itself (its own border is switched off), so Text, Leave and so on work as before.
 /// </summary>

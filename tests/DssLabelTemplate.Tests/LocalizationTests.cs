@@ -60,9 +60,9 @@ public class LocalizationTests
 
     /// <summary>
     /// Texts that are the same in Dutch and English on purpose: "Label" (the right panel's title) and "13 label(s)" (after
-    /// the file name in the left panel's title), Daan 2026-11-21.
+    /// the file name in the left panel's title), Daan 2026-11-21; "Printer" (the Magic parameters, 2.1.0).
     /// </summary>
-    private static readonly string[] SameInDutchAndEnglish = { nameof(Strings.PreviewCaption), nameof(Strings.LabelCount) };
+    private static readonly string[] SameInDutchAndEnglish = { nameof(Strings.PreviewCaption), nameof(Strings.LabelCount), nameof(Strings.PrinterCaption) };
 
     [Fact]
     public void EveryText_ExistsInAllThreeLanguages_AndIsTranslated()

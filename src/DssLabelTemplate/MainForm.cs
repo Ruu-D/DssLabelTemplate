@@ -65,6 +65,11 @@ internal class MainForm : Form
     // fits next to a few letters of its title. (For the editor panel see EditorColumnMinimum.)
     private const int MinimumColumnWidth = 330;
 
+    // The label-csv column of the 3-column view (2.1.0): its share of the width (AppSettings.FolderColumnShare, 20% at the
+    // first start, can be dragged), never under 240 at 100%, and never so wide that the two other columns get less than
+    // their minimum.
+    private const int MinimumFolderColumnWidth = 240;
+
     // The two fields of the label size, in the preview's title: room for "1000,5".
     private static readonly Size LabelSizeBoxSize = new(56, 32);
 
@@ -143,7 +148,9 @@ internal class MainForm : Form
     internal readonly XmlEditor Editor = new();
     internal readonly LabelPreview Preview = new();
     internal readonly ColumnSplitter ColumnDivider = new(); // the grey gap between the two panels, can be dragged
-    internal readonly TableLayoutPanel Workspace = new();   // the two panels and the gap between them
+    internal readonly ColumnSplitter FolderDivider = new(); // the grey gap after the label-csv column (3 columns), can be dragged
+    internal readonly TableLayoutPanel Workspace = new();   // the two panels and the gap between them (and the csv folder, 2.1.0)
+    internal readonly CsvFolderColumn CsvFolder;            // the 3-column view's first column: the label-csv files as tiles
     internal readonly PictureBox LogoPicture = new();       // the ROGIERS logo in the top bar
     internal readonly RoundedButton SaveButton = new(); // "Template opslaan", just below "Template (xml)", only after a change
 
@@ -209,6 +216,7 @@ internal class MainForm : Form
         _dataFolder = dataFolder;
         Board = new SheetBoard(Preview); // the board draws what the preview knows
         BottomBar = new BottomBar(CsvViewButton, BoardButton, PreviousButton, LabelCounter, NextButton, PrintButton);
+        CsvFolder = new CsvFolderColumn(_toolTip);
 
         // The settings were just read from settings.json: a later change of the file is noticed in OnActivated.
         string? settingsFile = SettingsFilePath;
@@ -233,6 +241,7 @@ internal class MainForm : Form
         // The file lines folded as the user left them (after the window was built: the heights are then in pixels).
         FoldFileLine(xmlLine: true, _settings.XmlFileLineFolded, save: false);
         FoldFileLine(xmlLine: false, _settings.CsvFileLineFolded, save: false);
+        ApplyColumnMode(); // 2 or 3 columns (after the folding: it hides the csv line in the 3-column view)
         LabelLengthBox.TextChanged += (sender, e) => OnLabelSizeChanged(LabelLengthBox);
         LabelWidthBox.TextChanged += (sender, e) => OnLabelSizeChanged(LabelWidthBox);
 
@@ -526,7 +535,9 @@ internal class MainForm : Form
     /// </summary>
     private void SetUpTabOrder()
     {
-        var fields = new List<Control> { XmlFileBox, CsvFileBox, LabelLengthBox, LabelWidthBox };
+        // The search box of the label-csv column (3-column view) instead of the csv path box, which is then hidden: Tab
+        // skips hidden fields.
+        var fields = new List<Control> { XmlFileBox, CsvFileBox, CsvFolder.SearchBox, LabelLengthBox, LabelWidthBox };
         foreach (Control control in AllControls(this))
         {
             control.TabStop = fields.Contains(control);
@@ -820,7 +831,7 @@ internal class MainForm : Form
         fold.Folded = folded;
         box.Parent!.Visible = !folded;
         name.Visible = folded;
-        browse.Visible = !folded;
+        browse.Visible = !folded && (xmlLine || !_settings.ShowCsvFolderColumn); // the 3-column view has no csv line
         holder.Height = folded ? name.Font.Height + LogicalToDeviceUnits(6) : browse.Height;
         _toolTip.SetToolTip(fold, folded ? Strings.UnfoldFileLine : Strings.FoldFileLine);
         fold.AccessibleName = folded ? Strings.UnfoldFileLine : Strings.FoldFileLine;
@@ -993,19 +1004,44 @@ internal class MainForm : Form
             TrySaveSettings();
         };
 
-        Workspace.ColumnCount = 3;
+        // The label-csv column of the 3-column view (2.1.0): first, with a grey gap after it that can be dragged too (Daan:
+        // "just like the columns between board/csv view and the label template"). Both columns have a width in pixels (0 in
+        // the 2-column view), set by ApplyFolderColumnWidth; the Percent columns share the rest.
+        FolderDivider.Width = ColumnSplitter.HandleWidth;
+        FolderDivider.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Bottom;
+        FolderDivider.Margin = new Padding(0);
+        FolderDivider.Visible = false; // until ApplyColumnMode
+        FolderDivider.Dragged += DragFolderDivider;
+        FolderDivider.Released += TrySaveSettings;
+        FolderDivider.ResetRequested += () =>
+        {
+            SetFolderColumnShare(AppSettings.DefaultFolderColumnShare); // a double-click: back to 20%
+            TrySaveSettings();
+        };
+
+        CsvFolder.Dock = DockStyle.Fill;
+        CsvFolder.Margin = new Padding(0);
+        CsvFolder.Visible = false; // until ApplyColumnMode
+        CsvFolder.FileChosen += path => OpenCsvFile(path);
+        CsvFolder.FolderChosen += ChangeLabelCsvFolder;
+
+        Workspace.ColumnCount = 5;
         Workspace.RowCount = 1;
         Workspace.Dock = DockStyle.Fill;
         Workspace.Margin = new Padding(0);
         Workspace.BackColor = Theme.Frame;
         float editorPercent = (float)(_settings.EditorColumnShare * 100); // the share of the last time (0.5 = equal halves)
+        Workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0)); // the label-csv column
+        Workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0)); // the gap after it
         Workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, editorPercent));
         Workspace.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         Workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100 - editorPercent));
         Workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        Workspace.Controls.Add(leftPanel, 0, 0);
-        Workspace.Controls.Add(ColumnDivider, 1, 0);
-        Workspace.Controls.Add(BuildPreviewColumn(), 2, 0);
+        Workspace.Controls.Add(CsvFolder, 0, 0); // first: its search box comes before the label size in the Tab order
+        Workspace.Controls.Add(FolderDivider, 1, 0);
+        Workspace.Controls.Add(leftPanel, 2, 0);
+        Workspace.Controls.Add(ColumnDivider, 3, 0);
+        Workspace.Controls.Add(BuildPreviewColumn(), 4, 0);
         return Workspace;
     }
 
@@ -1097,7 +1133,7 @@ internal class MainForm : Form
         int available = ColumnsWidth();
         if (available > 0)
         {
-            SetEditorColumnShare((mouseX - Workspace.Padding.Left - ColumnDivider.Width / 2.0) / available);
+            SetEditorColumnShare((mouseX - Workspace.Padding.Left - FolderColumnsWidth() - ColumnDivider.Width / 2.0) / available);
         }
     }
 
@@ -1119,6 +1155,7 @@ internal class MainForm : Form
     /// </summary>
     private double ApplyEditorColumnShare(double share)
     {
+        ApplyFolderColumnWidth(); // first: the two other columns share what it leaves
         int available = ColumnsWidth();
         if (available > 0)
         {
@@ -1133,13 +1170,149 @@ internal class MainForm : Form
 
         share = Math.Max(AppSettings.MinimumEditorColumnShare, Math.Min(AppSettings.MaximumEditorColumnShare, share));
 
-        Workspace.ColumnStyles[0].Width = (float)(share * 100);
-        Workspace.ColumnStyles[2].Width = (float)(100 - share * 100);
+        Workspace.ColumnStyles[2].Width = (float)(share * 100);
+        Workspace.ColumnStyles[4].Width = (float)(100 - share * 100);
         return share;
     }
 
-    /// <summary>The width of the two columns together (the workspace without the gap between them).</summary>
-    private int ColumnsWidth() => Workspace.ClientSize.Width - Workspace.Padding.Horizontal - ColumnDivider.Width;
+    /// <summary>
+    /// The width of the label-csv column and the gap after it (2.1.0), in pixels: 0 in the 2-column view; in the 3-column
+    /// view the column gets <see cref="AppSettings.FolderColumnShare"/> of the three panels (see
+    /// <see cref="FolderColumnWidthFor"/>) and the gap is the second drag line. Set again whenever the column share is
+    /// (window size, DPI, the setting).
+    /// </summary>
+    private void ApplyFolderColumnWidth()
+    {
+        int width = 0;
+        int gap = 0;
+        if (_settings.ShowCsvFolderColumn)
+        {
+            gap = FolderGap();
+            width = FolderColumnWidthFor(_settings.FolderColumnShare);
+        }
+
+        if (Workspace.ColumnStyles[0].Width != width || Workspace.ColumnStyles[1].Width != gap)
+        {
+            Workspace.ColumnStyles[0].Width = width;
+            Workspace.ColumnStyles[1].Width = gap;
+        }
+
+        if (gap > 0 && FolderDivider.Width != gap)
+        {
+            FolderDivider.Width = gap; // squeezed to 0 while its column was empty (see FolderGap)
+        }
+    }
+
+    /// <summary>
+    /// The width of the label-csv column for this share of the three panels, in pixels: never under 240 at 100%, and never
+    /// so wide that the editor and the preview get less than their minimum widths.
+    /// </summary>
+    private int FolderColumnWidthFor(double share)
+    {
+        int all = ThreePanelsWidth();
+        int room = all - EditorColumnMinimum() - LogicalToDeviceUnits(MinimumColumnWidth);
+        int wanted = (int)Math.Round(all * share);
+        return Math.Max(LogicalToDeviceUnits(MinimumFolderColumnWidth), Math.Min(wanted, room));
+    }
+
+    /// <summary>The width of the three panels together in the 3-column view: the workspace without its two drag lines.</summary>
+    private int ThreePanelsWidth() =>
+        Workspace.ClientSize.Width - Workspace.Padding.Horizontal - ColumnDivider.Width - FolderGap();
+
+    /// <summary>
+    /// The width of the drag line after the label-csv column, in pixels: the usual grey gap (14 at 100%). NOT read from the
+    /// line itself: in the 2-column view its column is 0 wide, and when the line becomes visible the table first squeezes
+    /// it into that empty column; the gap read from it then stayed 0 (2.1.0 eighth build, Daan: "when changing from 2 to 3
+    /// column view, the drag bar is weird").
+    /// </summary>
+    private int FolderGap() => LogicalToDeviceUnits(ColumnSplitter.HandleWidth);
+
+    /// <summary>
+    /// The line after the label-csv column is being dragged (3-column view): the middle of the line follows the mouse (X in
+    /// the coordinates of the workspace). Only the label-csv column and the editor change; the preview keeps its width, as
+    /// with any divider between two columns.
+    /// </summary>
+    internal void DragFolderDivider(int mouseX)
+    {
+        int all = ThreePanelsWidth();
+        if (all <= 0 || !_settings.ShowCsvFolderColumn)
+        {
+            return;
+        }
+
+        int previewWidth = (int)Math.Round(ColumnsWidth() * Workspace.ColumnStyles[4].Width / 100);
+        double folderWidth = mouseX - Workspace.Padding.Left - FolderGap() / 2.0;
+        SetFolderColumnShare(folderWidth / all, previewWidth);
+    }
+
+    /// <summary>
+    /// The user chose a width for the label-csv column (dragging, double-click): it is used within the limits and put in
+    /// the settings (saved by the caller, when dragging stops). With <paramref name="keepPreviewWidth"/> the editor takes
+    /// what the column gives or takes; without it the editor and the preview keep their proportion.
+    /// </summary>
+    internal void SetFolderColumnShare(double share, int? keepPreviewWidth = null)
+    {
+        share = Math.Clamp(share, AppSettings.MinimumFolderColumnShare, AppSettings.MaximumFolderColumnShare);
+        int all = ThreePanelsWidth();
+        if (all > 0)
+        {
+            // What is really shown: the line stays under the mouse also at a limit.
+            share = Math.Clamp((double)FolderColumnWidthFor(share) / all, AppSettings.MinimumFolderColumnShare, AppSettings.MaximumFolderColumnShare);
+        }
+
+        _settings.FolderColumnShare = share;
+        ApplyFolderColumnWidth();
+        int rest = ColumnsWidth();
+        if (keepPreviewWidth is int preview && rest > 0)
+        {
+            SetEditorColumnShare(1 - (double)preview / rest);
+        }
+        else
+        {
+            ApplyEditorColumnShare(_settings.EditorColumnShare);
+        }
+    }
+
+    /// <summary>The label-csv column and the gap after it together, in pixels (0 in the 2-column view).</summary>
+    private int FolderColumnsWidth() => (int)(Workspace.ColumnStyles[0].Width + Workspace.ColumnStyles[1].Width);
+
+    /// <summary>The width of the two columns together (the workspace without the gap between them and the label-csv column).</summary>
+    private int ColumnsWidth() => Workspace.ClientSize.Width - Workspace.Padding.Horizontal - ColumnDivider.Width - FolderColumnsWidth();
+
+    /// <summary>
+    /// The 2- or 3-column view (Magic parameter NumberOfColumns, 2.1.0): in the 3-column view the label-csv column is
+    /// shown with the files of LabelCsvFolder, and the label-csv line of the files panel is hidden (its path box and Browse
+    /// are replaced by the tiles). The csv that is open stays open.
+    /// </summary>
+    private void ApplyColumnMode()
+    {
+        bool three = _settings.ShowCsvFolderColumn;
+        CsvFolder.Folder = _settings.LabelCsvFolder;
+        CsvFolder.Visible = three;
+        FolderDivider.Visible = three;
+
+        CsvFoldButton.Visible = !three;
+        CsvFileCaption.Visible = !three;
+        CsvFoldedName.Parent!.Visible = !three; // the holder of the path box and the folded name
+        CsvBrowseButton.Visible = !three && !CsvFoldButton.Folded;
+
+        ApplyEditorColumnShare(_settings.EditorColumnShare);
+    }
+
+    /// <summary>
+    /// Another label-csv folder was chosen in the label-csv column (folder button, or Enter in its box): saved in
+    /// settings.json at once (Daan: "Folder should always change permanently"), the same way as the Magic parameters
+    /// (only that value changes in the file), and shown. When saving fails the folder in use stays.
+    /// </summary>
+    internal void ChangeLabelCsvFolder(string folder)
+    {
+        AppSettings values = _settings.Clone();
+        values.LabelCsvFolder = folder.Trim();
+        if (!SaveMagicParameters(values))
+        {
+            CsvFolder.FolderBox.Text = _settings.LabelCsvFolder;
+        }
+    }
 
     /// <summary>
     /// The left panel is never narrower than its "Template (xml)" tab (or the save button below it, if wider) with a little
@@ -1714,7 +1887,7 @@ internal class MainForm : Form
 
         Controls.Add(_dim);
         _dim.BringToFront();
-        popup.SheetRotationBox.Select();
+        popup.NumberOfColumnsBox.FocusChosen(); // the first row
     }
 
     /// <summary>Closes the popup (Cancel, Esc, or after Save) and gives the window back.</summary>
@@ -1771,6 +1944,19 @@ internal class MainForm : Form
         }
 
         UseHandEditedSettings(values);
+
+        // The printer (2.1.0) is the one setting of the popup that the window also changes itself (the Windows print dialog
+        // remembers its choice in it), so it is saved like the window's own settings: the window wins for it.
+        if (values.PrinterName != _settings.PrinterName)
+        {
+            _settings.PrinterName = values.PrinterName;
+            TrySaveSettings();
+            if (path != null && File.Exists(path))
+            {
+                _settingsFileTime = File.GetLastWriteTimeUtc(path); // our own change
+            }
+        }
+
         return true;
     }
 
@@ -1859,6 +2045,7 @@ internal class MainForm : Form
         int oldCsvRowSize = _settings.RowHeightCSV;
         _settings.CopyHandEditedSettingsFrom(file);
         ApplyHandEditedSettings();
+        ApplyColumnMode(); // the number of columns or the label-csv folder may have changed
         if (_settings.RowHeightCSV != oldCsvRowSize)
         {
             ResizeCsvTable(oldCsvRowSize);
@@ -1874,6 +2061,8 @@ internal class MainForm : Form
         Preview.ReferenceCorner = SheetCorners.Parse(_settings.SheetReferenceCorner) ?? SheetCorner.BottomLeft;
         Preview.ShowRotation = _settings.ShowLabelRotation;
         Preview.RotationClockwise = _settings.LabelRotationIsClockwise;
+        Board.CncSide = _settings.CncSide;
+        CsvFolder.Tiles.SizePercent = _settings.RowHeightCSVFolder;
     }
 
     // ------------------------------------------------------------------ language
@@ -1916,6 +2105,7 @@ internal class MainForm : Form
         BoardButton.AccessibleName = Strings.BoardTooltip;
         _toolTip.SetToolTip(ColumnDivider, Strings.ColumnDividerTooltip);
         SaveButton.Text = Strings.SaveTemplate;
+        CsvFolder.ApplyTexts();
         FitButtonWidths(); // the texts have another length in another language
         RefreshPreview(newFile: false); // the preview's messages and the panel titles are in the language too
     }
@@ -2039,6 +2229,7 @@ internal class MainForm : Form
     {
         _csv = csv;
         CsvFileBox.Text = csv?.FilePath ?? "";
+        CsvFolder.OpenFile = csv?.FilePath; // its tile is the chosen one in the 3-column view
         FillCsvGrid(csv);
     }
 
@@ -2374,6 +2565,7 @@ internal class MainForm : Form
         CsvFileBox.Enabled = usable;
         CsvBrowseButton.Enabled = usable;
         CsvFileBox.PlaceholderText = usable ? Strings.CsvPlaceholder : Strings.CsvNotNeededPlaceholder;
+        CsvFolder.FilesUsable = usable; // the tiles of the 3-column view: pale and not clickable next to a label-xml
     }
 
     /// <summary>Shows another label (the arrows); the index is kept within the labels by the preview.</summary>
@@ -2459,7 +2651,7 @@ internal class MainForm : Form
             ? string.Format(System.Globalization.CultureInfo.InvariantCulture, Strings.SheetSizeFormat, LabelXml.Format(label.SheetLength!.Value), LabelXml.Format(label.SheetWidth!.Value))
             : Strings.NoValue;
         SheetTile.Line1 = hasSheet ? Strings.Millimetres : "";
-        SheetTile.Line2 = "";
+        SheetTile.Line2 = label.SheetName; // "Melamine_08#01" (Daan, 2.1.0): the same name as in the file tile on the left
     }
 
     /// <summary>

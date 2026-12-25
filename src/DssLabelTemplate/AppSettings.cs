@@ -43,6 +43,19 @@ internal class AppSettings
     public static bool IsValidEditorColumnShare(double share) => share >= MinimumEditorColumnShare && share <= MaximumEditorColumnShare;
 
     /// <summary>
+    /// The part of the width of the three panels that the label-csv column of the 3-column view gets (2.1.0, Daan
+    /// 2026-12-25): 0.2 by default, so a first start shows 20% / 40% / 40% (the other two share the rest by
+    /// <see cref="EditorColumnShare"/>, 0.5). Set by dragging the grey gap after that column.
+    /// </summary>
+    public double FolderColumnShare { get; set; } = DefaultFolderColumnShare;
+
+    public const double DefaultFolderColumnShare = 0.2;
+    public const double MinimumFolderColumnShare = 0.1;
+    public const double MaximumFolderColumnShare = 0.6;
+
+    public static bool IsValidFolderColumnShare(double share) => share >= MinimumFolderColumnShare && share <= MaximumFolderColumnShare;
+
+    /// <summary>
     /// How far the sheet map below the label is turned, in degrees counter-clockwise (Daan, 2026-10-26): 0, 90, 180, 270
     /// or -90, -180, -270 (= clockwise). The label PC sits on a console that can be turned, so the operator may look at the
     /// sheet on the machine from another side than along its length. ONLY in settings.json, not in the window. Write the
@@ -80,17 +93,37 @@ internal class AppSettings
     public bool ShowBoardByDefault { get; set; }
 
     /// <summary>
+    /// On which side of the board view a CNC sign is drawn, with an arrow towards the sheet: the direction the panel
+    /// follows (2.1.0, Daan 2026-12-25; the machining direction differs from machine to machine). "None" (default, no sign),
+    /// "Left", "Right" or "Top": the side of the SCREEN, also when the sheet is turned. Changed in the Magic parameters.
+    /// Anything else is "None" on loading.
+    /// </summary>
+    public string CncSideInBoardView { get; set; } = CncSides.Name(CncSide.None);
+
+    /// <summary>The side of <see cref="CncSideInBoardView"/>. Not written to settings.json (CncSideInBoardView is).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CncSide CncSide => CncSides.Parse(CncSideInBoardView) ?? CncSide.None;
+
+    /// <summary>
     /// How big the rows AND the text of the csv table are, in percent of the standard (Daan, 2026-11-08): 100 = the standard
     /// (the text 4 points bigger than the window's, the rows 14 px higher than the text), 150 = both 1.5 times as big, for
-    /// reading at a distance. From 50 to 300; anything else is 100 on loading. ONLY in settings.json, not in the window.
+    /// reading at a distance. From 70 to 200 (50 – 300 before the ninth 2.1.0 build); anything else is 100 on loading.
+    /// Changed in the Magic parameters (a slider) or in settings.json, not in the window.
     /// </summary>
     public int RowHeightCSV { get; set; } = DefaultCsvRowSize;
 
     public const int DefaultCsvRowSize = 100;
-    public const int MinimumCsvRowSize = 50;
-    public const int MaximumCsvRowSize = 300;
+    public const int MinimumCsvRowSize = 70;  // 50 until the ninth 2.1.0 build (Daan: 70 – 200)
+    public const int MaximumCsvRowSize = 200; // 300 until then
 
     public static bool IsValidCsvRowSize(int percent) => percent >= MinimumCsvRowSize && percent <= MaximumCsvRowSize;
+
+    /// <summary>
+    /// How big the tiles of the label-csv column (3-column view) are, in percent of the standard (2.1.0, Daan 2026-12-25):
+    /// their text, the page sign and the room around them. The same range as <see cref="RowHeightCSV"/> (70 – 200);
+    /// anything else is 100 on loading. Changed in the Magic parameters (shown only with 3 columns).
+    /// </summary>
+    public int RowHeightCSVFolder { get; set; } = DefaultCsvRowSize;
 
     /// <summary>
     /// The order of the columns in the csv table, as the operator dragged them (Daan, 2026-10-27): the column names, first
@@ -122,6 +155,29 @@ internal class AppSettings
     /// labels mirrored. ONLY in settings.json, not in the window. Anything else is "Linksonder" on loading.
     /// </summary>
     public string SheetReferenceCorner { get; set; } = SheetCorners.Name(SheetCorner.BottomLeft);
+
+    /// <summary>
+    /// How many columns the window shows (2.1.0, Daan 2026-12-25): 2 = as before, the label-csv is chosen with the path box
+    /// and Browse at the top; 3 = a first column shows the label-csv files of <see cref="LabelCsvFolder"/> as tiles, one
+    /// click opens one (the csv line at the top is then gone). Changed in the Magic parameters. Anything else is 2.
+    /// </summary>
+    public int NumberOfColumns { get; set; } = TwoColumns;
+
+    public const int TwoColumns = 2;
+    public const int ThreeColumns = 3;
+
+    /// <summary>True when <see cref="NumberOfColumns"/> is 3. Not written to settings.json (NumberOfColumns is).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ShowCsvFolderColumn => NumberOfColumns == ThreeColumns;
+
+    /// <summary>
+    /// The folder whose label-csv files the first column shows in the 3-column view (2.1.0): the same folder as
+    /// TsDssConverter's label folder, where it writes them. Changed in the Magic parameters or with the folder button of
+    /// that column; both save it in settings.json at once (Daan: "Folder should always change permanently").
+    /// </summary>
+    public string LabelCsvFolder { get; set; } = DefaultLabelCsvFolder;
+
+    public const string DefaultLabelCsvFolder = @"Z:\Duivestein\Label";
 
     /// <summary>
     /// Where the window was when the program was closed last time (Daan, 2026-10-25), used again at the next start:
@@ -165,9 +221,13 @@ internal class AppSettings
         PrintLabelWithRotation = file.PrintLabelWithRotation;
         HideWindowsPrintDialog = file.HideWindowsPrintDialog;
         ShowBoardByDefault = file.ShowBoardByDefault;
+        CncSideInBoardView = file.CncSideInBoardView;
         RowHeightCSV = file.RowHeightCSV;
+        RowHeightCSVFolder = file.RowHeightCSVFolder;
         LabelDirection = file.LabelDirection;
         SheetReferenceCorner = file.SheetReferenceCorner;
+        NumberOfColumns = file.NumberOfColumns;
+        LabelCsvFolder = file.LabelCsvFolder;
     }
 
     /// <summary>True when the settings that are only in settings.json are the same in both.</summary>
@@ -178,9 +238,13 @@ internal class AppSettings
             && PrintLabelWithRotation == other.PrintLabelWithRotation
             && HideWindowsPrintDialog == other.HideWindowsPrintDialog
             && ShowBoardByDefault == other.ShowBoardByDefault
+            && CncSideInBoardView == other.CncSideInBoardView
             && RowHeightCSV == other.RowHeightCSV
+            && RowHeightCSVFolder == other.RowHeightCSVFolder
             && LabelDirection == other.LabelDirection
-            && SheetReferenceCorner == other.SheetReferenceCorner;
+            && SheetReferenceCorner == other.SheetReferenceCorner
+            && NumberOfColumns == other.NumberOfColumns
+            && LabelCsvFolder == other.LabelCsvFolder;
     }
 }
 
@@ -221,6 +285,36 @@ internal static class SheetCorners
 
     /// <summary>DSSClient's name of the corner, as written to settings.json.</summary>
     public static string Name(SheetCorner corner) => KnownNames.First(known => known.Corner == corner).Names[0];
+}
+
+/// <summary>The side of the board view where the CNC sign is drawn (<see cref="AppSettings.CncSideInBoardView"/>).</summary>
+public enum CncSide
+{
+    None,
+    Left,
+    Right,
+    Top,
+}
+
+/// <summary>The names of the <see cref="CncSide"/>s in settings.json: the English enum names, any case.</summary>
+internal static class CncSides
+{
+    /// <summary>The side with this name (any case, spaces around it allowed), or null when the name is unknown.</summary>
+    public static CncSide? Parse(string? name)
+    {
+        foreach (CncSide side in Enum.GetValues<CncSide>())
+        {
+            if (string.Equals(side.ToString(), name?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return side;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The name written to settings.json.</summary>
+    public static string Name(CncSide side) => side.ToString();
 }
 
 /// <summary>What <see cref="SettingsStore.Read"/> found.</summary>
@@ -343,10 +437,22 @@ internal static class SettingsStore
                 settings.EditorColumnShare = AppSettings.DefaultEditorColumnShare;
             }
 
+            // The same for the label-csv column of the 3-column view: back to 20%.
+            if (!AppSettings.IsValidFolderColumnShare(settings.FolderColumnShare))
+            {
+                settings.FolderColumnShare = AppSettings.DefaultFolderColumnShare;
+            }
+
             // A csv row size edited by hand into something impossible (e.g. 5 or 1000 percent): back to the standard.
             if (!AppSettings.IsValidCsvRowSize(settings.RowHeightCSV))
             {
                 settings.RowHeightCSV = AppSettings.DefaultCsvRowSize;
+            }
+
+            // The same for the tiles of the label-csv column.
+            if (!AppSettings.IsValidCsvRowSize(settings.RowHeightCSVFolder))
+            {
+                settings.RowHeightCSVFolder = AppSettings.DefaultCsvRowSize;
             }
 
             // A sheet rotation edited by hand into something that is not a quarter turn (e.g. 45): the sheet straight again.
@@ -360,6 +466,18 @@ internal static class SettingsStore
 
             // A corner name edited by hand: written back with DSSClient's name; one that is unknown: the bottom left corner.
             settings.SheetReferenceCorner = SheetCorners.Name(SheetCorners.Parse(settings.SheetReferenceCorner) ?? SheetCorner.BottomLeft);
+
+            // The CNC side edited by hand: "left" is written back as "Left"; one that is unknown (or null): no CNC sign.
+            settings.CncSideInBoardView = CncSides.Name(settings.CncSide);
+
+            // The number of columns edited by hand into something else than 3 (e.g. 4): the two columns of before.
+            if (settings.NumberOfColumns != AppSettings.ThreeColumns)
+            {
+                settings.NumberOfColumns = AppSettings.TwoColumns;
+            }
+
+            // The label-csv folder: "null" or nothing at all is the standard folder; spaces around it are left out.
+            settings.LabelCsvFolder = string.IsNullOrWhiteSpace(settings.LabelCsvFolder) ? AppSettings.DefaultLabelCsvFolder : settings.LabelCsvFolder.Trim();
 
             // A size edited by hand into something impossible: back to 100 mm.
             if (!AppSettings.IsValidLabelSize(settings.LabelLength))

@@ -6,10 +6,11 @@ DssLabelTemplate is a small Windows tool for the label files of a Duivestein war
 printed, shows where it sits on the sheet, lets you edit the label layout, and reprints a damaged label at the unloading belt.
 Sister tool: **[TsDssConverter](https://github.com/Ruu-D/TsDssConverter)** (writes the label CSV files for the warehouse).
 
-> **Status:** version **2.0.2** (2026-12-25): safer saving (a text that is not a valid label file is only saved after a
-> confirmation, and the previous version is kept as a `.bak`) and a fix for `"` inside label-csv values. Version 2.0.1
-> (2026-11-22) is in use at the customer, and working; since then the advanced settings can be changed in the window, in
-> the *Magic parameters* (see below). Full history: [CHANGELOG.md](CHANGELOG.md).
+> **Status:** version **2.1.0** (2026-12-25): an optional **3-column view**: a first column shows the label CSV folder
+> as tiles (newest first, with the sheet and the number of labels, and a search box), one click opens a file. Turned on
+> in the *Magic parameters* (`NumberOfColumns` = 3). Version 2.0.2 (same day) added safer saving and a fix for `"`
+> inside label-csv values. Version 2.0.1 (2026-11-22) is in use at the customer, and working. Full history:
+> [CHANGELOG.md](CHANGELOG.md).
 
 ## At a glance
 
@@ -63,6 +64,7 @@ tapping another label shows that one:
 | 1.2.0 | 2026-11-08 | **Board view** with tap-to-show, bigger touch buttons, adjustable CSV table size |
 | 2.0.0 | 2026-11-21 | **New look** ("Maestro" skin, like the SCM machine software the operators use), own title bar with clock, F11 full screen, foldable file lines; the same functions |
 | 2.0.1 | 2026-11-22 | *Magic parameters*: the advanced settings in a popup behind a cog, so nobody has to edit `settings.json` |
+| 2.1.0 | 2026-12-25 | **3-column view**: the label CSV folder as tiles with a search box, one click opens a file |
 
 ## Advanced settings (*Magic parameters*)
 
@@ -75,10 +77,14 @@ click back into the window. The `README.md` in that folder explains each setting
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `NumberOfColumns` | `2` | `3` = a first column shows the label CSV files of `LabelCsvFolder` as tiles; one click opens a file |
+| `LabelCsvFolder` | `Z:\Duivestein\Label` | The folder of the label CSV files (TsDssConverter's label folder); also changed with the folder button of that column |
 | `PrinterName` | empty | The printer to use; empty = the default Windows printer |
 | `HideWindowsPrintDialog` | `false` | `true` = the print button prints the shown label at once, without the Windows dialog |
 | `ShowBoardByDefault` | `false` | `true` = every opened file is shown on the board |
-| `RowHeightCSV` | `100` | Size of the text and rows of the CSV table, in percent (50 – 300) |
+| `CncSideInBoardView` | `None` | `Left`, `Right` or `Top` = a CNC sign on that side of the board, with an arrow: the direction the panel follows |
+| `RowHeightCSV` | `100` | Size of the text and rows of the CSV table, in percent (70 – 200) |
+| `RowHeightCSVFolder` | `100` | Size of the tiles and their text in the label CSV column (3-column view), in percent (70 – 200) |
 | `SheetReferenceCorner` | `Linksonder` | The corner the label positions are measured from; must match TsDssConverter and DSSClient |
 | `SheetRotationInViewer` | `0` | Turns the sheet map to how the operator sees the sheet (0, 90, 180, 270 or negative) |
 | `ShowLabelRotation` | `false` | `true` = the preview shows the label turned as it sits on the sheet |
@@ -101,7 +107,7 @@ click back into the window. The `README.md` in that folder explains each setting
 ## Technology
 
 C# on .NET 10 with Windows Forms; [Scintilla.NET](https://github.com/desjarlais/Scintilla.NET) (`Scintilla5.NET`, MIT licence)
-for the editor and [QRCoder](https://github.com/Shane32/QRCoder) (MIT licence) for the QR codes. 244 automated tests (xUnit).
+for the editor and [QRCoder](https://github.com/Shane32/QRCoder) (MIT licence) for the QR codes. 334 automated tests (xUnit).
 
 ## Credits
 

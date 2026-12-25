@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Drawing.Printing;
 
 namespace DssLabelTemplate;
 
@@ -14,7 +15,7 @@ namespace DssLabelTemplate;
 //   DimOverlay            covers the whole window, paints the dimmed picture of it and the popup's shadow
 //   MagicParametersPopup  the dark-grey card with rounded corners: title, the white panel with the rows in three groups,
 //                         the note where it is saved, Cancel and Save
-//   RoundedWhitePanel     the white panel with rounded corners inside the card; it scrolls when the rows do not fit
+//   WhiteRowsPanel        the white panel inside the card (square corners); it scrolls when the rows do not fit
 // Being part of the window, it moves, resizes and scales with it, and the corners can be drawn smoothly over the dimmed
 // picture. Why a PICTURE of the window and not the window itself under a see-through control: WinForms cannot make a
 // control really see-through over its sibling controls; it would only show the window's background colour.
@@ -193,25 +194,40 @@ internal class ParameterRow
     public Label KeyTag { get; } = new();
     public Label Hint { get; } = new();
 
-    /// <summary>The control in the right column: a field, a drop-down or a check box.</summary>
+    /// <summary>The control in the right column: a field, radio buttons, a slider or a check box.</summary>
     public Control Field { get; }
 
     /// <summary>The width of <see cref="Field"/> at 100%; 0 = the whole right column.</summary>
     public int FieldWidth { get; }
 
-    /// <summary>A word after the field ("%"), or null.</summary>
-    public Label? After { get; }
-
     /// <summary>The title of a group ("WEERGAVE") above this row, or null when the row is not the first of its group.</summary>
     public Label? GroupTitle { get; }
 
-    public ParameterRow(string key, Control field, int fieldWidth, Label? after, Label? groupTitle)
+    /// <summary>
+    /// False while the row does not apply (2.1.0, Daan: the label-csv folder only with 3 columns): its controls are hidden
+    /// and the rows below it move up.
+    /// </summary>
+    public bool Shown { get; private set; } = true;
+
+    public ParameterRow(string key, Control field, int fieldWidth, Label? groupTitle)
     {
         Key = key;
         Field = field;
         FieldWidth = fieldWidth;
-        After = after;
         GroupTitle = groupTitle;
+    }
+
+    /// <summary>Shows or hides the row (its name, tag, explanation and field).</summary>
+    public void Show(bool shown)
+    {
+        Shown = shown;
+        foreach (Control? part in new Control?[] { GroupTitle, Caption, KeyTag, Hint, Field })
+        {
+            if (part != null)
+            {
+                part.Visible = shown;
+            }
+        }
     }
 }
 
@@ -235,8 +251,8 @@ internal class MagicParametersPopup : Control
     private const int ColumnGap = 24;     // between the text and the field
     private const int FieldColumn = 230;  // the right column
     private const int FieldHeight = 32;
-    private const int SmallField = 110;   // the percentage
     private const int CheckSize = 22;
+    internal const float GroupTitleScale = 1.5f; // the group titles (WEERGAVE …): 1.5 x their 2.0.1 size (Daan, 2.1.0)
     private const int PillHeight = 40;
     private const int PillGap = 12;
 
@@ -250,22 +266,28 @@ internal class MagicParametersPopup : Control
     private bool _arranging;
 
     internal readonly Label TitleLabel = new();
-    internal readonly RoundedWhitePanel WhitePanel = new();
-    internal readonly ComboBox SheetRotationBox = new();
+    internal readonly WhiteRowsPanel WhitePanel = new();
+    internal readonly RadioChoices NumberOfColumnsBox;
+    internal readonly TextBox CsvFolderBox = new();
+    internal readonly RoundedButton CsvFolderButton = new();
+    internal readonly RadioChoices SheetRotationBox;
     internal readonly CheckBox ShowLabelRotationBox = new FluentCheckBox();
     internal readonly CheckBox ShowBoardBox = new FluentCheckBox();
-    internal readonly NumericUpDown CsvSizeBox = new();
+    internal readonly RadioChoices CncSideBox;
+    internal readonly PercentSlider CsvSizeBox = new();
+    internal readonly PercentSlider CsvFolderSizeBox = new();
+    internal readonly ComboBox PrinterBox = new();
     internal readonly CheckBox PrintRotationBox = new FluentCheckBox();
     internal readonly CheckBox HidePrintDialogBox = new FluentCheckBox();
-    internal readonly ComboBox LabelDirectionBox = new();
-    internal readonly ComboBox ReferenceCornerBox = new();
+    internal readonly RadioChoices LabelDirectionBox;
+    internal readonly RadioChoices ReferenceCornerBox;
     internal readonly Label SavedInLabel = new();
     internal readonly Label SettingsPathLabel = new();
     internal readonly PillButton SavePill = new() { Sign = PillSign.Tick };
     internal readonly PillButton CancelPill = new() { Sign = PillSign.None };
     internal readonly List<ParameterRow> Rows = new();
 
-    /// <summary>One item of a drop-down: the value written in settings.json and the text shown for it.</summary>
+    /// <summary>One choice of a setting (one radio button): the value written in settings.json and the text shown for it.</summary>
     internal class Choice
     {
         public object Value { get; }
@@ -297,7 +319,7 @@ internal class MagicParametersPopup : Control
         _captionFont = Theme.CreateFont(font, font.SizeInPoints + 1);
         _titleFont = Theme.CreateFont(font, font.SizeInPoints + 1); // the size of the tile titles (Daan)
         _keyFont = new Font("Consolas", Math.Max(6f, font.SizeInPoints - 1));
-        _groupFont = Theme.CreateFont(font, Math.Max(6f, font.SizeInPoints - 0.5f), FontStyle.Bold);
+        _groupFont = Theme.CreateFont(font, Math.Max(6f, font.SizeInPoints - 0.5f) * GroupTitleScale, FontStyle.Bold);
 
         TitleLabel.Text = Strings.MagicParametersTitle;
         TitleLabel.Font = _titleFont;
@@ -310,7 +332,48 @@ internal class MagicParametersPopup : Control
         WhitePanel.Layout += (sender, e) => ArrangeRows(WhitePanel.ClientSize.Width, place: true);
         Controls.Add(WhitePanel);
 
+        // The choices shown as radio buttons (2.1.0, Daan): made here, because a readonly field is set in the constructor.
+        NumberOfColumnsBox = new RadioChoices(new[]
+        {
+            new Choice(AppSettings.TwoColumns, Strings.TwoColumnsChoice),
+            new Choice(AppSettings.ThreeColumns, Strings.ThreeColumnsChoice),
+        }, inUse.ShowCsvFolderColumn ? AppSettings.ThreeColumns : AppSettings.TwoColumns);
+        SheetRotationBox = new RadioChoices(new[]
+        {
+            new Choice(0, Strings.RotationNone),
+            new Choice(90, Strings.RotationLeft90),
+            new Choice(180, Strings.Rotation180),
+            new Choice(-90, Strings.RotationRight90),
+        }, SameQuarterTurn(inUse.SheetRotationInViewer));
+        CncSideBox = new RadioChoices(new[]
+        {
+            new Choice(CncSides.Name(CncSide.None), Strings.CncSideNone),
+            new Choice(CncSides.Name(CncSide.Left), Strings.CncSideLeft),
+            new Choice(CncSides.Name(CncSide.Right), Strings.CncSideRight),
+            new Choice(CncSides.Name(CncSide.Top), Strings.CncSideTop),
+        }, CncSides.Name(inUse.CncSide));
+        LabelDirectionBox = new RadioChoices(new[]
+        {
+            new Choice(AppSettings.CounterClockwise, Strings.DirectionCounterClockwise),
+            new Choice(AppSettings.Clockwise, Strings.DirectionClockwise),
+        }, inUse.LabelRotationIsClockwise ? AppSettings.Clockwise : AppSettings.CounterClockwise);
+        ReferenceCornerBox = new RadioChoices(new[]
+        {
+            new Choice(SheetCorners.Name(SheetCorner.BottomLeft), Strings.CornerBottomLeft),
+            new Choice(SheetCorners.Name(SheetCorner.TopLeft), Strings.CornerTopLeft),
+            new Choice(SheetCorners.Name(SheetCorner.BottomRight), Strings.CornerBottomRight),
+            new Choice(SheetCorners.Name(SheetCorner.TopRight), Strings.CornerTopRight),
+        }, SheetCorners.Name(SheetCorners.Parse(inUse.SheetReferenceCorner) ?? SheetCorner.BottomLeft));
+
         BuildRows(inUse);
+
+        // The label-csv folder only matters in the 3-column view (Daan): its row is hidden while "2" is chosen.
+        foreach (FluentRadioButton button in NumberOfColumnsBox.Buttons)
+        {
+            button.CheckedChanged += (sender, e) => ShowFolderRowForColumns();
+        }
+
+        ShowFolderRowForColumns();
 
         SavedInLabel.Text = Strings.SavedIn;
         SettingsPathLabel.Text = settingsFile;
@@ -344,54 +407,142 @@ internal class MagicParametersPopup : Control
         SavePill.TabIndex = tab;
     }
 
-    /// <summary>The eight rows in three groups, in the order of the mockup, filled with the values in use.</summary>
+    /// <summary>
+    /// The thirteen rows in three groups, in the order of the mockup, filled with the values in use. The number of columns and
+    /// the label-csv folder (2.1.0, Daan: "under DISPLAY, where the 2 or 3 column mode can be done") come first; the folder
+    /// and RowHeightCSVFolder are only shown with 3 columns (ThreeColumnRows).
+    /// </summary>
     private void BuildRows(AppSettings inUse)
     {
         // ---- Display
-        AddChoices(SheetRotationBox, new[]
-        {
-            new Choice(0, Strings.RotationNone),
-            new Choice(90, Strings.RotationLeft90),
-            new Choice(180, Strings.Rotation180),
-            new Choice(-90, Strings.RotationRight90),
-        }, SameQuarterTurn(inUse.SheetRotationInViewer));
-        AddRow(nameof(AppSettings.SheetRotationInViewer), Strings.SheetRotationCaption, Strings.SheetRotationHint, SheetRotationBox, 0, group: Strings.GroupDisplay);
+        AddRow(nameof(AppSettings.NumberOfColumns), Strings.NumberOfColumnsCaption, Strings.NumberOfColumnsHint, NumberOfColumnsBox, 0, group: Strings.GroupDisplay);
+
+        AddRow(nameof(AppSettings.LabelCsvFolder), Strings.LabelCsvFolderCaption, Strings.LabelCsvFolderHint, BuildFolderField(inUse.LabelCsvFolder), 0);
+
+        AddRow(nameof(AppSettings.SheetRotationInViewer), Strings.SheetRotationCaption, Strings.SheetRotationHint, SheetRotationBox, 0);
 
         AddCheckRow(nameof(AppSettings.ShowLabelRotation), Strings.ShowLabelRotationCaption, Strings.ShowLabelRotationHint, ShowLabelRotationBox, inUse.ShowLabelRotation);
         AddCheckRow(nameof(AppSettings.ShowBoardByDefault), Strings.ShowBoardCaption, Strings.ShowBoardHint, ShowBoardBox, inUse.ShowBoardByDefault);
 
-        CsvSizeBox.Minimum = AppSettings.MinimumCsvRowSize;
-        CsvSizeBox.Maximum = AppSettings.MaximumCsvRowSize;
-        CsvSizeBox.Increment = 10;
-        CsvSizeBox.Value = Math.Clamp(inUse.RowHeightCSV, AppSettings.MinimumCsvRowSize, AppSettings.MaximumCsvRowSize);
-        CsvSizeBox.ForeColor = Theme.Text;
-        CsvSizeBox.AccessibleName = Strings.CsvSizeCaption;
-        var frame = new TextBoxFrame(CsvSizeBox);
-        Theme.StyleField(frame, Theme.Field);
-        CsvSizeBox.BackColor = Theme.Field;
-        var percent = new Label { Text = "%", ForeColor = Theme.Text, BackColor = Theme.White, AutoSize = true };
-        AddRow(nameof(AppSettings.RowHeightCSV), Strings.CsvSizeCaption, Strings.CsvSizeHint, frame, SmallField, percent);
+        // The CNC sign on the board (2.1.0, Daan): "Do not show" or the side of the board view.
+        AddRow(nameof(AppSettings.CncSideInBoardView), Strings.CncSideCaption, Strings.CncSideHint, CncSideBox, 0);
+
+        // Two sliders (2.1.0, Daan): 100 % in the middle, 70 % at the left end, 200 % at the right end. The second one, the
+        // tiles of the label-csv column, is only shown with 3 columns (Daan), like the folder row.
+        foreach (var (slider, value) in new[] { (CsvSizeBox, inUse.RowHeightCSV), (CsvFolderSizeBox, inUse.RowHeightCSVFolder) })
+        {
+            slider.Minimum = AppSettings.MinimumCsvRowSize;
+            slider.Maximum = AppSettings.MaximumCsvRowSize;
+            slider.Middle = AppSettings.DefaultCsvRowSize;
+            slider.Value = value;
+            slider.ForeColor = Theme.Text;
+        }
+
+        AddRow(nameof(AppSettings.RowHeightCSV), Strings.CsvSizeCaption, Strings.CsvSizeHint, CsvSizeBox, 0);
+        AddRow(nameof(AppSettings.RowHeightCSVFolder), Strings.CsvFolderSizeCaption, Strings.CsvFolderSizeHint, CsvFolderSizeBox, 0);
 
         // ---- Printing
-        AddCheckRow(nameof(AppSettings.PrintLabelWithRotation), Strings.PrintRotationCaption, Strings.PrintRotationHint, PrintRotationBox, inUse.PrintLabelWithRotation, Strings.GroupPrinting);
+        FillPrinters(inUse.PrinterName, PrinterSettings.InstalledPrinters.Cast<string>());
+        AddRow(nameof(AppSettings.PrinterName), Strings.PrinterCaption, Strings.PrinterHint, PrinterBox, 0, group: Strings.GroupPrinting);
+        AddCheckRow(nameof(AppSettings.PrintLabelWithRotation), Strings.PrintRotationCaption, Strings.PrintRotationHint, PrintRotationBox, inUse.PrintLabelWithRotation);
         AddCheckRow(nameof(AppSettings.HideWindowsPrintDialog), Strings.HidePrintDialogCaption, Strings.HidePrintDialogHint, HidePrintDialogBox, inUse.HideWindowsPrintDialog);
 
         // ---- Machine: the same as DSSClient and TsDssConverter
-        AddChoices(LabelDirectionBox, new[]
-        {
-            new Choice(AppSettings.CounterClockwise, Strings.DirectionCounterClockwise),
-            new Choice(AppSettings.Clockwise, Strings.DirectionClockwise),
-        }, inUse.LabelRotationIsClockwise ? AppSettings.Clockwise : AppSettings.CounterClockwise);
         AddRow(nameof(AppSettings.LabelDirection), Strings.LabelDirectionCaption, Strings.LabelDirectionHint, LabelDirectionBox, 0, group: Strings.GroupMachine);
 
-        AddChoices(ReferenceCornerBox, new[]
-        {
-            new Choice(SheetCorners.Name(SheetCorner.BottomLeft), Strings.CornerBottomLeft),
-            new Choice(SheetCorners.Name(SheetCorner.TopLeft), Strings.CornerTopLeft),
-            new Choice(SheetCorners.Name(SheetCorner.BottomRight), Strings.CornerBottomRight),
-            new Choice(SheetCorners.Name(SheetCorner.TopRight), Strings.CornerTopRight),
-        }, SheetCorners.Name(SheetCorners.Parse(inUse.SheetReferenceCorner) ?? SheetCorner.BottomLeft));
         AddRow(nameof(AppSettings.SheetReferenceCorner), Strings.ReferenceCornerCaption, Strings.ReferenceCornerHint, ReferenceCornerBox, 0);
+    }
+
+    /// <summary>
+    /// The printer drop-down (2.1.0, Daan; a drop-down, not radio buttons: a PC can have many printers): first "Windows
+    /// default printer" (an empty PrinterName), then the installed printers in Windows' order. A printer in settings.json that
+    /// is not installed (any more) is kept as an item with "(not installed)" behind it, so opening and saving the popup does
+    /// not throw it away; printing then uses the default printer, as before.
+    /// </summary>
+    internal void FillPrinters(string inUse, IEnumerable<string> installed)
+    {
+        var choices = new List<Choice> { new("", Strings.DefaultPrinterChoice) };
+        choices.AddRange(installed.Select(name => new Choice(name, name)));
+        if (inUse != "" && !choices.Any(choice => (string)choice.Value == inUse))
+        {
+            choices.Add(new Choice(inUse, Strings.PrinterNotInstalled(inUse)));
+        }
+
+        PrinterBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        PrinterBox.FlatStyle = FlatStyle.Flat;
+        PrinterBox.BackColor = Theme.Field;
+        PrinterBox.ForeColor = Theme.Text;
+        PrinterBox.Cursor = Cursors.Hand;
+        PrinterBox.Items.Clear();
+        PrinterBox.Items.AddRange(choices.ToArray());
+        PrinterBox.SelectedIndex = Math.Max(0, choices.FindIndex(choice => (string)choice.Value == inUse));
+    }
+
+    /// <summary>The rows that only matter in the 3-column view: hidden while "2 columns" is chosen (Daan).</summary>
+    internal static readonly string[] ThreeColumnRows = { nameof(AppSettings.LabelCsvFolder), nameof(AppSettings.RowHeightCSVFolder) };
+
+    /// <summary>
+    /// Shows the rows of the 3-column view (the label-csv folder and the size of its tiles) only while "3 columns" is
+    /// chosen (Daan); the popup and its rows are laid out again. Their values are kept and saved either way.
+    /// </summary>
+    private void ShowFolderRowForColumns()
+    {
+        bool shown = Equals(NumberOfColumnsBox.SelectedItem.Value, AppSettings.ThreeColumns);
+        List<ParameterRow> rows = Rows.Where(r => ThreeColumnRows.Contains(r.Key) && r.Shown != shown).ToList();
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        rows.ForEach(row => row.Show(shown));
+        Parent?.PerformLayout(); // the popup's height follows its rows
+        WhitePanel.PerformLayout();
+        Parent?.Invalidate();
+    }
+
+    /// <summary>
+    /// The label-csv folder: a grey field with the path and, at its right, a small grey folder button that opens Windows'
+    /// folder dialog (both in the right column, as wide as the drop-downs).
+    /// </summary>
+    private Control BuildFolderField(string folder)
+    {
+        CsvFolderBox.Text = folder;
+        CsvFolderBox.ForeColor = Theme.Text;
+        var frame = new TextBoxFrame(CsvFolderBox);
+        Theme.StyleField(frame, Theme.Field);
+        CsvFolderBox.BackColor = Theme.Field;
+
+        CsvFolderButton.Image = AppIcons.Folder(Theme.ButtonNavy);
+        CsvFolderButton.IconHeight = 14;
+        CsvFolderButton.TabStop = false;
+        Theme.StyleGreyButton(CsvFolderButton);
+        CsvFolderButton.AccessibleName = Strings.ChooseCsvFolderDescription;
+        CsvFolderButton.Click += (sender, e) =>
+        {
+            using var dialog = new FolderBrowserDialog { Description = Strings.ChooseCsvFolderDescription, UseDescriptionForTitle = true, ShowNewFolderButton = false };
+            string typed = CsvFolderBox.Text.Trim().Trim('"');
+            if (Directory.Exists(typed))
+            {
+                dialog.InitialDirectory = typed;
+            }
+
+            if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+            {
+                CsvFolderBox.Text = dialog.SelectedPath;
+            }
+        };
+
+        var field = new Panel { BackColor = Theme.White };
+        field.Controls.Add(frame);
+        field.Controls.Add(CsvFolderButton);
+        field.Layout += (sender, e) =>
+        {
+            int button = field.Height; // square, as high as the field
+            int gap = field.LogicalToDeviceUnits(6);
+            CsvFolderButton.Bounds = new Rectangle(Math.Max(0, field.Width - button), 0, button, field.Height);
+            frame.Bounds = new Rectangle(0, 0, Math.Max(1, CsvFolderButton.Left - gap), field.Height);
+        };
+        return field;
     }
 
     /// <summary>
@@ -402,18 +553,6 @@ internal class MagicParametersPopup : Control
     {
         int turn = ((degrees % 360) + 360) % 360; // 0, 90, 180 or 270
         return turn == 270 ? -90 : turn;
-    }
-
-    /// <summary>A drop-down in the flat grey of the fields, no typing, with these choices and the one in use chosen.</summary>
-    private static void AddChoices(ComboBox box, Choice[] choices, object chosen)
-    {
-        box.DropDownStyle = ComboBoxStyle.DropDownList;
-        box.FlatStyle = FlatStyle.Flat;
-        box.BackColor = Theme.Field;
-        box.ForeColor = Theme.Text;
-        box.Cursor = Cursors.Hand;
-        box.Items.AddRange(choices);
-        box.SelectedIndex = Math.Max(0, Array.FindIndex(choices, choice => Equals(choice.Value, chosen)));
     }
 
     /// <summary>A true/false setting: a check box in the right column (Daan); a click on its name ticks it too.</summary>
@@ -428,7 +567,7 @@ internal class MagicParametersPopup : Control
         return row;
     }
 
-    private ParameterRow AddRow(string key, string caption, string hint, Control field, int fieldWidth, Label? after = null, string? group = null)
+    private ParameterRow AddRow(string key, string caption, string hint, Control field, int fieldWidth, string? group = null)
     {
         Label? groupTitle = null;
         if (group != null)
@@ -437,7 +576,7 @@ internal class MagicParametersPopup : Control
             WhitePanel.Controls.Add(groupTitle);
         }
 
-        var row = new ParameterRow(key, field, fieldWidth, after, groupTitle);
+        var row = new ParameterRow(key, field, fieldWidth, groupTitle);
         field.AccessibleName = caption;
 
         row.Caption.Text = caption;
@@ -465,11 +604,6 @@ internal class MagicParametersPopup : Control
         }
 
         WhitePanel.Controls.Add(field);
-        if (after != null)
-        {
-            WhitePanel.Controls.Add(after);
-        }
-
         Rows.Add(row);
         return row;
     }
@@ -483,15 +617,21 @@ internal class MagicParametersPopup : Control
     internal AppSettings ReadValues()
     {
         AppSettings values = _inUse.Clone();
-        int rotation = (int)((Choice)SheetRotationBox.SelectedItem!).Value;
+        values.NumberOfColumns = (int)NumberOfColumnsBox.SelectedItem.Value;
+        string folder = CsvFolderBox.Text.Trim().Trim('"');
+        values.LabelCsvFolder = folder == "" ? _inUse.LabelCsvFolder : folder; // an empty box keeps the folder in use
+        int rotation = (int)SheetRotationBox.SelectedItem.Value;
         values.SheetRotationInViewer = rotation == SameQuarterTurn(_inUse.SheetRotationInViewer) ? _inUse.SheetRotationInViewer : rotation;
         values.ShowLabelRotation = ShowLabelRotationBox.Checked;
         values.ShowBoardByDefault = ShowBoardBox.Checked;
-        values.RowHeightCSV = (int)CsvSizeBox.Value; // reading Value also takes a number that is still being typed
+        values.CncSideInBoardView = (string)CncSideBox.SelectedItem.Value;
+        values.RowHeightCSV = CsvSizeBox.Value;
+        values.RowHeightCSVFolder = CsvFolderSizeBox.Value;
+        values.PrinterName = (string)((Choice)PrinterBox.SelectedItem!).Value;
         values.PrintLabelWithRotation = PrintRotationBox.Checked;
         values.HideWindowsPrintDialog = HidePrintDialogBox.Checked;
-        values.LabelDirection = (string)((Choice)LabelDirectionBox.SelectedItem!).Value;
-        values.SheetReferenceCorner = (string)((Choice)ReferenceCornerBox.SelectedItem!).Value;
+        values.LabelDirection = (string)LabelDirectionBox.SelectedItem.Value;
+        values.SheetReferenceCorner = (string)ReferenceCornerBox.SelectedItem.Value;
         return values;
     }
 
@@ -575,7 +715,7 @@ internal class MagicParametersPopup : Control
             var lines = new List<int>();
             int y = 0;
 
-            foreach (ParameterRow row in Rows)
+            foreach (ParameterRow row in Rows.Where(r => r.Shown)) // a hidden row takes no room
             {
                 if (row.GroupTitle != null)
                 {
@@ -627,11 +767,6 @@ internal class MagicParametersPopup : Control
                     row.KeyTag.Bounds = new Rectangle(tagAt.X, tagAt.Y + scroll, tag.Width, tag.Height);
                     row.Hint.Bounds = new Rectangle(pad, hintTop + scroll, textWidth, hintHeight);
                     row.Field.Bounds = new Rectangle(fieldLeft, fieldTop + scroll, field.Width, field.Height);
-                    if (row.After != null)
-                    {
-                        Size after = row.After.GetPreferredSize(Size.Empty);
-                        row.After.Bounds = new Rectangle(row.Field.Right + LogicalToDeviceUnits(10), fieldTop + scroll + (field.Height - after.Height) / 2, after.Width, after.Height);
-                    }
                 }
 
                 y = top + rowHeight + rowPad;
@@ -658,7 +793,7 @@ internal class MagicParametersPopup : Control
         }
     }
 
-    /// <summary>The size of a row's field: a check box is small and square, a drop-down as high as Windows makes it.</summary>
+    /// <summary>The size of a row's field: a check box is small and square, radio buttons as high as they need.</summary>
     private Size FieldSize(ParameterRow row, int column)
     {
         if (row.Field is CheckBox)
@@ -668,7 +803,12 @@ internal class MagicParametersPopup : Control
         }
 
         int width = row.FieldWidth == 0 ? column : Math.Min(LogicalToDeviceUnits(row.FieldWidth), column);
-        int height = row.Field is ComboBox combo ? combo.Height : LogicalToDeviceUnits(FieldHeight);
+        int height = row.Field switch
+        {
+            ComboBox combo => combo.Height, // as high as Windows makes it
+            RadioChoices radios => radios.HeightFor(width), // one under the other, a long text wraps
+            _ => LogicalToDeviceUnits(FieldHeight),
+        };
         return new Size(width, height);
     }
 
@@ -718,18 +858,86 @@ internal class MagicParametersPopup : Control
 }
 
 /// <summary>
-/// The white panel inside the popup: white with rounded corners on the popup's grey, thin grey lines between the rows.
-/// Scrolls (AutoScroll) when the rows do not fit.
+/// The choices of one setting as radio buttons, one under the other, in the right column of the popup (2.1.0, Daan: the
+/// number of columns, the sheet rotation and the label direction; the reference corner stays a drop-down). It answers like
+/// the drop-down it replaced: <see cref="SelectedIndex"/> and <see cref="SelectedItem"/>.
 /// </summary>
-internal class RoundedWhitePanel : Panel
+internal class RadioChoices : Panel
 {
-    private const int Radius = 12;      // at 100%
+    private const int Gap = 2; // between two radio buttons, at 100%
+
+    internal readonly List<FluentRadioButton> Buttons = new();
+    private readonly MagicParametersPopup.Choice[] _choices;
+
+    public RadioChoices(MagicParametersPopup.Choice[] choices, object chosen)
+    {
+        _choices = choices;
+        BackColor = Theme.White;
+        int index = Math.Max(0, Array.FindIndex(choices, choice => Equals(choice.Value, chosen)));
+        for (int i = 0; i < choices.Length; i++)
+        {
+            var button = new FluentRadioButton
+            {
+                Text = choices[i].Text,
+                ForeColor = Theme.Text,
+                BackColor = Theme.White,
+                Checked = i == index,
+            };
+            Buttons.Add(button);
+            Controls.Add(button);
+        }
+    }
+
+    /// <summary>The index of the chosen radio button, like ComboBox.SelectedIndex.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal int SelectedIndex
+    {
+        get => Math.Max(0, Buttons.FindIndex(button => button.Checked));
+        set => Buttons[value].Checked = true; // the other buttons of the panel are unchecked by Windows
+    }
+
+    internal MagicParametersPopup.Choice SelectedItem => _choices[SelectedIndex];
+
+    /// <summary>Puts the focus on the chosen radio button (the arrow keys then move between the choices).</summary>
+    internal void FocusChosen() => Buttons[SelectedIndex].Select();
+
+    /// <summary>The height of all radio buttons at this width (a text that is too wide wraps).</summary>
+    internal int HeightFor(int width)
+    {
+        int height = 0;
+        foreach (FluentRadioButton button in Buttons)
+        {
+            height += button.GetPreferredSize(new Size(width, 0)).Height;
+        }
+
+        return height + Math.Max(0, Buttons.Count - 1) * LogicalToDeviceUnits(Gap);
+    }
+
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        base.OnLayout(levent);
+        int y = 0;
+        foreach (FluentRadioButton button in Buttons)
+        {
+            int height = button.GetPreferredSize(new Size(Width, 0)).Height;
+            button.Bounds = new Rectangle(0, y, Width, height);
+            y += height + LogicalToDeviceUnits(Gap);
+        }
+    }
+}
+
+/// <summary>
+/// The white panel inside the popup, with thin grey lines between the rows. Scrolls (AutoScroll) when the rows do not fit.
+/// Square corners since 2.1.0 (Daan): with rounded corners the square scroll bar at its right edge looked wrong.
+/// </summary>
+internal class WhiteRowsPanel : Panel
+{
     private const int LineMargin = 20;  // the lines between the rows stop this far from the edges, at 100%
 
     /// <summary>Where the lines between the rows are, in the panel's content (before scrolling), in pixels.</summary>
     internal List<int> Lines = new();
 
-    public RoundedWhitePanel()
+    public WhiteRowsPanel()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         BackColor = Theme.White; // the labels and check boxes on it take this as their background
@@ -738,16 +946,7 @@ internal class RoundedWhitePanel : Panel
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.Clear(Parent?.BackColor ?? Theme.WorkArea);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        using (GraphicsPath shape = FluentDrawing.RoundedRectangle(new RectangleF(0, 0, ClientSize.Width, ClientSize.Height), LogicalToDeviceUnits(Radius)))
-        using (var white = new SolidBrush(Theme.White))
-        {
-            g.FillPath(white, shape);
-        }
-
-        g.SmoothingMode = SmoothingMode.None;
+        g.Clear(Theme.White);
         using var pen = new Pen(Theme.GridLine);
         int margin = LogicalToDeviceUnits(LineMargin);
         foreach (int line in Lines)

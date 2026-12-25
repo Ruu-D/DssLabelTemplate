@@ -95,6 +95,63 @@ internal static class Strings
 
     public static string CsvFilter => T("Label-csv (*.csv)|*.csv", "CSV d'étiquettes (*.csv)|*.csv", "Label CSV (*.csv)|*.csv");
 
+    // ---- The label-csv folder: the first column of the 3-column view (2.1.0, Daan 2026-12-25) ----
+    public static string CsvFolderTitle => T("Label-csv", "CSV d'étiquettes", "Label CSV");
+
+    /// <summary>Right of the title: how many label-csv files the folder holds.</summary>
+    public static string FileCount(int files) => files == 1
+        ? T("1 bestand", "1 fichier", "1 file")
+        : T($"{files} bestanden", $"{files} fichiers", $"{files} files");
+
+    public static string ChooseCsvFolderTooltip => T(
+        "Andere map kiezen (wordt meteen bewaard)",
+        "Choisir un autre dossier (enregistré tout de suite)",
+        "Choose another folder (saved at once)");
+
+    /// <summary>The title of the Windows folder dialog of that button.</summary>
+    public static string ChooseCsvFolderDescription => T(
+        "Kies de map met de label-csv-bestanden (de labelmap van TsDssConverter)",
+        "Choisissez le dossier des fichiers CSV d'étiquettes (le dossier d'étiquettes de TsDssConverter)",
+        "Choose the folder of the label CSV files (TsDssConverter's label folder)");
+
+    public static string RefreshCsvFolderTooltip => T("Lijst vernieuwen", "Actualiser la liste", "Refresh the list");
+
+    /// <summary>The grey text in the empty search box (a barcode scanner can type in it too).</summary>
+    public static string SearchPlaceholder => T(
+        "Zoek bestand, plaat of onderdeel-ID",
+        "Chercher fichier, panneau ou ID de pièce",
+        "Search file, sheet or part ID");
+
+    // The groups of the tiles, newest first.
+    public static string GroupToday => T("VANDAAG", "AUJOURD'HUI", "TODAY");
+    public static string GroupYesterday => T("GISTEREN", "HIER", "YESTERDAY");
+    public static string GroupOlder => T("OUDER", "PLUS ANCIEN", "OLDER");
+
+    /// <summary>The second line of a tile: the sheet of the file and its number of labels ("MELA_BLANC_18#01 · 13 label(s)").</summary>
+    public static string TileSheetAndLabels(string sheet, int labels) => sheet == ""
+        ? LabelCount(labels)
+        : T($"{sheet} · {labels} label(s)", $"{sheet} · {labels} étiquette(s)", $"{sheet} · {labels} labels");
+
+    /// <summary>The second line of a tile whose file could not be read (in use, not a label-csv).</summary>
+    public static string TileUnreadable => T("Kan niet gelezen worden", "Illisible", "Cannot be read");
+
+    public static string CsvFolderReading => T("Bezig met lezen…", "Lecture en cours…", "Reading…");
+
+    public static string CsvFolderNotReachable(string folder) => T(
+        $"De map is niet bereikbaar:\n{folder}",
+        $"Le dossier est inaccessible :\n{folder}",
+        $"The folder cannot be reached:\n{folder}");
+
+    public static string CsvFolderEmpty => T(
+        "Geen label-csv-bestanden in deze map.",
+        "Aucun fichier CSV d'étiquettes dans ce dossier.",
+        "No label CSV files in this folder.");
+
+    public static string CsvFolderNothingFound(string search) => T(
+        $"Niets gevonden voor \"{search}\".",
+        $"Rien trouvé pour « {search} ».",
+        $"Nothing found for \"{search}\".");
+
     // ---- The label size, in the title of the right panel ----
     public static string LabelSizeCaption => T("Labelformaat (mm):", "Format d'étiquette (mm) :", "Label size (mm):");
     public const string LabelSizeTimes = "×";
@@ -140,7 +197,7 @@ internal static class Strings
 
     /// <summary>The board view in the left column (the round board button): its tooltip. Its title is <see cref="CsvCaption"/>.</summary>
     public static string BoardTooltip => T(
-        "Plaat tonen: alle labelposities in de linkerkolom (nog eens klikken: terug naar de tabel)",
+        "Plaatweergave tonen: alle labelposities in de linkerkolom (nog eens klikken: terug naar de tabel)",
         "Afficher le panneau : toutes les positions des étiquettes dans la colonne de gauche (cliquer à nouveau : retour au tableau)",
         "View board: all label positions in the left column (click again to go back to the table)");
     public static string BoardWithoutSheet => T(
@@ -314,6 +371,23 @@ internal static class Strings
     public const string Rotation180 = "180°";
     public static string RotationRight90 => T("90° met de klok mee", "90° sens horaire", "90° clockwise");
 
+    public static string NumberOfColumnsCaption => T("Aantal kolommen", "Nombre de colonnes", "Number of columns");
+    public static string NumberOfColumnsHint => T(
+        "2: de label-xml en de label-csv kies je bovenaan, met Bladeren.\n" +
+        "3: de label-csv-bestanden van één map staan als tegels in een kolom links, met een zoekvak; één klik opent een bestand.",
+        "2 : le XML et le CSV d'étiquettes se choisissent en haut, avec Parcourir.\n" +
+        "3 : les fichiers CSV d'étiquettes d'un dossier sont affichés en tuiles dans une colonne à gauche, avec une recherche ; un clic ouvre un fichier.",
+        "2: the label XML and the label CSV are chosen at the top, with Browse.\n" +
+        "3: the label CSV files of one folder are shown as tiles in a column on the left, with a search box; one click opens a file.");
+    public static string TwoColumnsChoice => T("2 – bestandspaden bovenaan", "2 – chemins de fichiers en haut", "2 – file paths at the top");
+    public static string ThreeColumnsChoice => T("3 – label-csv-map links", "3 – dossier CSV à gauche", "3 – label CSV folder on the left");
+
+    public static string LabelCsvFolderCaption => T("Map met label-csv-bestanden", "Dossier des CSV d'étiquettes", "Label CSV folder");
+    public static string LabelCsvFolderHint => T(
+        "De map van de label-csv-bestanden: dezelfde als de labelmap van TsDssConverter.",
+        "Le dossier des fichiers CSV d'étiquettes : le même que le dossier d'étiquettes de TsDssConverter.",
+        "The folder of the label CSV files: the same as TsDssConverter's label folder.");
+
     public static string ShowLabelRotationCaption => T(
         "Label gedraaid tonen in de preview", "Étiquette tournée dans l'aperçu", "Label turned in the preview");
     public static string ShowLabelRotationHint => T(
@@ -321,23 +395,51 @@ internal static class Strings
         "Activé : comme sur le panneau (ROTATION du CSV). Désactivé : droite, comme imprimée.",
         "On: as it lies on the sheet (ROTATION from the CSV). Off: upright, as it is printed.");
 
-    public static string ShowBoardCaption => T("Bord standaard tonen", "Afficher le plateau par défaut", "Show the board by default");
+    public static string ShowBoardCaption => T("Plaatweergave standaard tonen", "Afficher le plateau par défaut", "Show the board by default");
     public static string ShowBoardHint => T(
-        "Aan: elk geopend bestand toont meteen het bord met alle labelposities.",
+        "Aan: elk geopend bestand toont meteen de plaatweergave met alle labelposities.",
         "Activé : chaque fichier ouvert affiche tout de suite le plateau avec toutes les positions d'étiquettes.",
         "On: every opened file shows the board with all label positions at once.");
 
+    // The CNC sign next to the sheet on the board (2.1.0, Daan): which side of the board view the CNC machine is drawn on.
+    public static string CncSideCaption => T("CNC in de plaatweergave", "CNC sur le plateau", "CNC on the board");
+    public static string CncSideHint => T(
+        "Een CNC-teken met een pijl naast de plaat: de richting die het paneel volgt. Kies de kant die bij deze machine past.",
+        "Un signe CNC avec une flèche à côté du panneau : la direction que suit le panneau. Choisissez le côté de cette machine.",
+        "A CNC sign with an arrow next to the sheet: the direction the panel follows. Choose the side that matches this machine.");
+    public static string CncSideNone => T("Niet tonen", "Ne pas afficher", "Do not show");
+    public static string CncSideLeft => T("CNC LINKS van de plaatweergave", "CNC à GAUCHE du plateau", "CNC on the LEFT of the board");
+    public static string CncSideRight => T("CNC RECHTS van de plaatweergave", "CNC à DROITE du plateau", "CNC on the RIGHT of the board");
+    public static string CncSideTop => T("CNC BOVEN de plaatweergave", "CNC en HAUT du plateau", "CNC at the TOP of the board");
+
+    /// <summary>Below the CNC sign on the board: the same in every language.</summary>
+    public const string CncSign = "CNC";
+
     public static string CsvSizeCaption => T("Grootte van de CSV-tabel", "Taille du tableau CSV", "Size of the CSV table");
     public static string CsvSizeHint => T(
-        $"Rijen en tekst van de tabel, om op afstand te lezen ({AppSettings.MinimumCsvRowSize} – {AppSettings.MaximumCsvRowSize} %).",
-        $"Lignes et texte du tableau, pour lire à distance ({AppSettings.MinimumCsvRowSize} – {AppSettings.MaximumCsvRowSize} %).",
-        $"Rows and text of the table, for reading at a distance ({AppSettings.MinimumCsvRowSize} – {AppSettings.MaximumCsvRowSize} %).");
+        $"Rijen en tekst van de tabel, om op afstand te lezen ({AppSettings.MinimumCsvRowSize}\u00A0–\u00A0{AppSettings.MaximumCsvRowSize}\u00A0%).",
+        $"Lignes et texte du tableau, pour lire à distance ({AppSettings.MinimumCsvRowSize}\u00A0–\u00A0{AppSettings.MaximumCsvRowSize}\u00A0%).",
+        $"Rows and text of the table, for reading at a distance ({AppSettings.MinimumCsvRowSize}\u00A0–\u00A0{AppSettings.MaximumCsvRowSize}\u00A0%).");
+
+    public static string CsvFolderSizeCaption => T("Grootte van de label-CSV-tegels", "Taille des tuiles CSV d'étiquettes", "Size of the label CSV tiles");
+    public static string CsvFolderSizeHint => T(
+        $"Tegels en tekst van de label-csv-kolom, om op afstand te lezen ({AppSettings.MinimumCsvRowSize}\u00A0–\u00A0{AppSettings.MaximumCsvRowSize}\u00A0%).",
+        $"Tuiles et texte de la colonne CSV d'étiquettes, pour lire à distance ({AppSettings.MinimumCsvRowSize}\u00A0–\u00A0{AppSettings.MaximumCsvRowSize}\u00A0%).",
+        $"Tiles and text of the label CSV column, for reading at a distance ({AppSettings.MinimumCsvRowSize}\u00A0–\u00A0{AppSettings.MaximumCsvRowSize}\u00A0%).");
 
     public static string PrintRotationCaption => T("Label gedraaid afdrukken", "Imprimer l'étiquette tournée", "Print the label turned");
     public static string PrintRotationHint => T(
         "Aan: de print draait mee met ROTATION. Werkt alleen voor een vierkant label.",
         "Activé : l'impression tourne avec ROTATION. Seulement pour une étiquette carrée.",
         "On: the print turns with ROTATION. Only works for a square label.");
+
+    public static string PrinterCaption => T("Printer", "Imprimante", "Printer");
+    public static string PrinterHint => T(
+        "De printer van Print. Wat je in het Windows-printvenster kiest, komt hier ook te staan.",
+        "L'imprimante d'Imprimer. Ce que vous choisissez dans la fenêtre d'impression Windows s'affiche aussi ici.",
+        "The printer of Print. What you choose in the Windows print dialog shows up here too.");
+    public static string DefaultPrinterChoice => T("Windows-standaardprinter", "Imprimante par défaut de Windows", "Windows default printer");
+    public static string PrinterNotInstalled(string name) => T($"{name} (niet geïnstalleerd)", $"{name} (non installée)", $"{name} (not installed)");
 
     public static string HidePrintDialogCaption => T(
         "Zonder Windows-printvenster afdrukken", "Imprimer sans la fenêtre d'impression Windows", "Print without the Windows print dialog");
@@ -356,7 +458,7 @@ internal static class Strings
 
     public static string ReferenceCornerCaption => T("Nulpunt van de plaat", "Point zéro du panneau", "Zero point of the sheet");
     public static string ReferenceCornerHint => T(
-        "Dezelfde hoek als in DSSClient en TsDssConverter, anders staan de labels gespiegeld op het bord.",
+        "Dezelfde hoek als in DSSClient en TsDssConverter, anders staan de labels gespiegeld in de plaatweergave.",
         "Le même coin que dans DSSClient et TsDssConverter, sinon les étiquettes sont en miroir sur le plateau.",
         "The same corner as in DSSClient and TsDssConverter, otherwise the labels are mirrored on the board.");
 

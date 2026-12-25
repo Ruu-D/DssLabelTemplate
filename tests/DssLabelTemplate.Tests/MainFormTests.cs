@@ -360,6 +360,116 @@ public class MainFormTests
     }
 
     [Fact]
+    public void TheSheetOnTheBoard_HasANavyBorderJustOutsideIt()
+    {
+        Sta.Run(() =>
+        {
+            using var window = new Window();
+            MainForm form = window.Form;
+            form.OpenLabelFiles(Samples.File(Samples.Template), Samples.File(Samples.Csv));
+            window.Pump();
+            form.BoardButton.PerformClick();
+            window.Pump();
+            SheetBoard board = form.Board;
+            RectangleF sheet = board.SheetDrawn(board.SheetArea());
+            float border = LabelPreview.SheetBorderWidth(sheet);
+
+            using var picture = new Bitmap(board.Width, board.Height);
+            board.DrawToBitmap(picture, new Rectangle(Point.Empty, board.Size));
+            int middleY = (int)(sheet.Top + sheet.Height / 2), middleX = (int)(sheet.Left + sheet.Width / 2);
+            int navy = Theme.ButtonNavy.ToArgb();
+            int reach = (int)border + 2; // a pixel of rounding either way
+
+            // Navy just outside the left, right and top edge: exactly navy (sharp, whole pixels), within the border's width.
+            Assert.Contains(navy, Enumerable.Range(0, reach).Select(i => picture.GetPixel((int)sheet.Left - i, middleY).ToArgb()));
+            Assert.Contains(navy, Enumerable.Range(0, reach).Select(i => picture.GetPixel((int)Math.Ceiling(sheet.Right) + i - 1, middleY).ToArgb()));
+            Assert.Contains(navy, Enumerable.Range(0, reach).Select(i => picture.GetPixel(middleX, (int)sheet.Top - i).ToArgb()));
+
+            // Not wider than the border: the grey work area again a little further out.
+            Assert.Equal(Theme.WorkArea.ToArgb(), picture.GetPixel((int)sheet.Left - reach - 1, middleY).ToArgb());
+        });
+    }
+
+    [Theory]
+    [InlineData(900, 2)]     // about the board: 2 px
+    [InlineData(1350, 3)]    // the same board at 150 %
+    [InlineData(450, 1)]     // half as big: 1 px
+    [InlineData(200, 1)]     // the small sheet map: never under 1 px
+    [InlineData(1100, 2)]    // whole pixels (2.44 → 2)
+    public void TheSheetBorder_GrowsWithTheSheet(float longSide, float expected)
+    {
+        Assert.Equal(expected, LabelPreview.SheetBorderWidth(new RectangleF(0, 0, longSide * 0.7f, longSide)), 3);
+        Assert.Equal(expected, LabelPreview.SheetBorderWidth(new RectangleF(0, 0, longSide, longSide * 0.7f)), 3); // turned
+    }
+
+    [Fact]
+    public void TheCncSign_SitsOnItsSideOfTheSheet_InsideTheBoard_WithAnArrowOfOneLengthPointingAtTheSheet()
+    {
+        Sta.Run(() =>
+        {
+            using var window = new Window();
+            MainForm form = window.Form;
+            form.OpenLabelFiles(Samples.File(Samples.Template), Samples.File(Samples.Csv));
+            window.Pump();
+            form.BoardButton.PerformClick();
+            window.Pump();
+            SheetBoard board = form.Board;
+
+            // No sign (the default): the sheet has the whole board.
+            Assert.Equal(CncSide.None, board.CncSide);
+            Rectangle whole = board.SheetArea();
+            Assert.Equal(Size.Empty, board.CncStrip());
+
+            var lengths = new List<float>();
+            foreach (CncSide side in new[] { CncSide.Left, CncSide.Right, CncSide.Top })
+            {
+                board.CncSide = side;
+                RectangleF sheet = board.SheetDrawn(board.SheetArea());
+                var (disc, text, tail, tip) = board.CncSignPlace(sheet);
+
+                // On its own side of the sheet, without touching it; disc, text and arrow inside the board.
+                RectangleF sign = RectangleF.Union(RectangleF.Union(disc, text), RectangleF.FromLTRB(
+                    Math.Min(tail.X, tip.X), Math.Min(tail.Y, tip.Y), Math.Max(tail.X, tip.X), Math.Max(tail.Y, tip.Y)));
+                float border = LabelPreview.SheetBorderWidth(sheet);
+                Assert.False(sign.IntersectsWith(RectangleF.Inflate(sheet, border, border)), $"{side}: the sign covers the sheet or its border");
+                Assert.True(new RectangleF(0, 0, board.Width, board.Height).Contains(sign), $"{side}: the sign is outside the board");
+                switch (side)
+                {
+                    case CncSide.Left: Assert.True(sign.Right <= sheet.Left); break;
+                    case CncSide.Right: Assert.True(sign.Left >= sheet.Right); break;
+                    default: Assert.True(sign.Bottom <= sheet.Top); break;
+                }
+
+                // The arrow points AT the sheet (the direction the panel follows): its tip is nearer to the sheet than its
+                // tail, and in line with the middle of the sheet.
+                PointF middle = new(sheet.Left + sheet.Width / 2, sheet.Top + sheet.Height / 2);
+                Assert.True(Distance(tip, middle) < Distance(tail, middle), $"{side}: the arrow points away from the sheet");
+                Assert.True(side == CncSide.Top ? Math.Abs(tip.X - middle.X) < 1 : Math.Abs(tip.Y - middle.Y) < 1);
+                lengths.Add(Distance(tail, tip));
+
+                // The sheet gets smaller only on the side of the sign.
+                Rectangle area = board.SheetArea();
+                Assert.True(side == CncSide.Top ? area.Height < whole.Height && area.Width == whole.Width
+                                                : area.Width < whole.Width && area.Height == whole.Height);
+            }
+
+            Assert.All(lengths, length => Assert.InRange(length, lengths[0] - 0.5f, lengths[0] + 0.5f)); // Daan: one arrow length
+        });
+
+        static float Distance(PointF a, PointF b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+    }
+
+    [Fact]
+    public void TheMachineInTheCncSign_IsInTheMiddleOfItsDisc()
+    {
+        RectangleF machine = SheetBoard.MachineParts.Aggregate(RectangleF.Union);
+        float middle = SheetBoard.MachineGrid / 2;
+
+        Assert.Equal(middle, machine.Left + machine.Width / 2, 3);
+        Assert.Equal(middle, machine.Top + machine.Height / 2, 3);
+    }
+
+    [Fact]
     public void TheBoardButton_ShowsTheBoardInTheLeftColumn_LooksPressed_AndAClickAgainGoesBack()
     {
         Sta.Run(() =>
@@ -574,6 +684,15 @@ public class MainFormTests
             Assert.Equal(Strings.Millimetres, form.PositionTile.Line1);
             Assert.Equal(Strings.LabelDetails(first.Id, "0"), form.PositionTile.Line2);
             Assert.Equal(string.Format(Strings.SheetSizeFormat, "2800", "2100"), form.SheetTile.Value);
+            Assert.Equal("", form.SheetTile.Line2); // a label-xml has no sheet name
+
+            // A label-csv of TsDssConverter: the sheet name (column SHEET) below the size (Daan, 2.1.0).
+            form.OpenLabelFiles(Samples.File("HUPPY-PINCKAERS-60x60.xml"), Samples.File("DAAN_ROGIERS-P2026.09_001.csv"));
+            window.Pump();
+            Assert.Equal(string.Format(Strings.SheetSizeFormat, "2850", "2100"), form.SheetTile.Value);
+            Assert.Equal("Melamine_18#01", form.SheetTile.Line2);
+            form.OpenLabelFiles(Samples.File(Samples.LabelXml), null);
+            window.Pump();
 
             form.NextButton.PerformClick();
             Assert.Equal(string.Format(Strings.PositionFormat, "650", "300"), form.PositionTile.Value);
@@ -1029,7 +1148,7 @@ public class MainFormTests
     }
 
     /// <summary>Gives a control a mouse event as Windows would (left button), at x in its own coordinates.</summary>
-    private static void Mouse(Control control, string handler, int x)
+    internal static void Mouse(Control control, string handler, int x)
     {
         var e = new MouseEventArgs(MouseButtons.Left, handler == "OnMouseDoubleClick" ? 2 : 1, x, 10, 0);
         typeof(Control).GetMethod(handler, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!

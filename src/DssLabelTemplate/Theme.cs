@@ -42,6 +42,7 @@ internal static class Theme
     public static readonly Color Selection = ColorTranslator.FromHtml("#8EB3E4");    // the chosen table row, the tab underline
     public static readonly Color OtherLabel = ColorTranslator.FromHtml("#7FA8DE");   // the other labels on the sheet map / board
     public static readonly Color GridLine = ColorTranslator.FromHtml("#E1E4E8");     // the thin line below the left panel's title
+    public static readonly Color GroupHeader = ColorTranslator.FromHtml("#F5F6F8");  // "TODAY" / "YESTERDAY" above the csv tiles (2.1.0)
     public static readonly Color TableLine = ColorTranslator.FromHtml("#C9CED6");    // the lines between the rows and columns of the csv table
     public static readonly Color Separator = ColorTranslator.FromHtml("#B9BDC3");    // the short line before the credit
     public static readonly Color Shadow = ColorTranslator.FromHtml("#9EA2A6");       // under the label, the sheet and the title tab
@@ -153,6 +154,22 @@ internal static class Theme
         button.HoverText = White;
         button.DisabledFill = XmlTabIdle;
         button.DisabledText = DisabledText;
+        button.Radius = 2;
+        button.Cursor = Cursors.Hand;
+    }
+
+    /// <summary>
+    /// A small square grey button with a navy sign (2.1.0: the folder and refresh buttons of the label-csv column, like
+    /// the mockup): the grey of a tab that is not chosen, a little darker under the mouse.
+    /// </summary>
+    public static void StyleGreyButton(RoundedButton button)
+    {
+        button.NormalFill = TabIdle;
+        button.HoverFill = XmlTabIdle;
+        button.PressedFill = Separator;
+        button.BorderColor = Color.Empty;
+        button.NormalText = Text;
+        button.HoverText = Text;
         button.Radius = 2;
         button.Cursor = Cursors.Hand;
     }

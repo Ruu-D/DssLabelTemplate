@@ -1,5 +1,118 @@
 # Changelog
 
+## 2.1.0 — 2026-12-25 — the 3-column view (label-csv files as tiles)
+
+- Delivery file: `dist\v2.1.0\DssLabelTemplate.exe`, 54,607,018 bytes, file version 2.1.0.0, SHA-256
+  `7d68ea8e7ffbbdd17de3001fb7ea40e4a8cbaf90b421c949ec9617ecd5d215c3`. Built by `publish.cmd` after all 334 tests passed.
+  This is the ELEVENTH build under this number (the same day, before anything was delivered or committed), with Daan's
+  changes after his reviews of the earlier ones: the Magic parameters popup reworked, a new refresh sign and the CNC sign on the board (below). The
+  first build (`2e56b4c0...`, started once with a scratch data folder in the 3-column view) is in
+  `dist\_previous-builds\2026-12-25\v2.1.0\`; the second to ninth (`926861bc...`, `9871c78a...`, `2a3a5a02...`, `662437ef...`, `20f1ecbd...`, `62628ab2...`, `b24c5898...`, `0eee7afe...`, `02126082...`) were
+  replaced.
+- **The CNC sign on the board** (sixth build, Daan; his mockup "DssLabelTemplate CNC side in board view",
+  https://claude.ai/artifact/73es1tQkvgjHPK3PVmzizU, solution A, with the arrows turned round and the arrow next to the
+  sheet as short as above it): a new Magic parameter **`CncSideInBoardView`**, radio buttons "Do not show" (`None`,
+  default) / CNC on the LEFT / RIGHT / at the TOP of the board view, under WEERGAVE after "Show the board by default".
+  The board then draws our navy disc with a white CNC machine, "CNC" below it and an arrow from the machine TOWARDS the
+  sheet (the direction the panel follows; it differs from machine to machine) on that side of the screen; the sheet gets
+  a strip less room on that side. A hand-edited value is written back with its own name ("left" → "Left"), an unknown
+  one is `None`. 8 new tests (where the sign sits on each side, one arrow length, the machine in the middle of its disc,
+  the setting's values).
+  Seventh build (Daan, after the sixth): the machine sits exactly in the middle of the disc (it was 2.5 / 48 of the disc
+  too low and the head half a unit to the right; `SheetBoard.MachineParts`), and in **Dutch the board is now called
+  "plaatweergave"** everywhere ("Plaatweergave standaard tonen", "CNC in de plaatweergave", "CNC LINKS van de
+  plaatweergave", "… gespiegeld in de plaatweergave", the board button's tooltip "Plaatweergave tonen: …").
+- Eighth build (Daan, after the seventh):
+  - **The 3-column view starts at 20% / 40% / 40%** (label-csv column / editor / label), and the grey gap after the
+    label-csv column is a **second drag line**, like the one between the editor and the label (`MainForm.FolderDivider`).
+    Dragging it changes only the first column and the editor (the label keeps its width); a double-click puts the first
+    column back at 20%; it is saved when the mouse button is released, as the window setting **`FolderColumnShare`** (the
+    first column's part of the three panels, 0.2 by default, 0.1 – 0.6; an impossible hand edit is 0.2 again). The
+    column is never narrower than 240 px at 100% and never so wide that the editor or the label get less than their
+    minimum. Before, the first column was a fixed 330 px at 100%.
+  - Ninth build: a fix for that drag line (Daan: "when changing from 2 to 3 column view, the drag bar is weird"). After
+    switching from the 2- to the 3-column view the line was 1 px wide (no grey gap, almost nothing to grab): when it
+    became visible the table first put it in its still-empty column, and its width was then read back from the line
+    itself. The gap now has its own width (`FolderGap`, 14 at 100%) and the line is given it again. A test switches
+    2 → 3 → 2 columns (it failed with the old code: 1 instead of 14).
+  - Tenth build (Daan, after the ninth): **a new Magic parameter `RowHeightCSVFolder`**, a slider right under
+    `RowHeightCSV` (the same kind: 100 % in the middle, steps of 10): the size of the tiles **and** their text in the
+    label-csv column, from 70 % to 200 % (default 100; anything else in a hand edit is 100). Like `LabelCsvFolder` it is
+    **only shown while 3 columns are chosen** (Daan); its value is saved either way. A tile is at most 255 px high (a
+    Windows list), so at 200 % on a 200 % screen it is a few pixels smaller than asked; its three lines are centred.
+    **`RowHeightCSV` now goes from 70 % to 200 %** (was 50 – 300, Daan): a hand-edited value outside it (e.g. 250) is
+    100 % again when the program starts. 5 new tests.
+  - Eleventh build (Daan, his mockup "DssLabelTemplate sheet border in board view",
+    https://claude.ai/artifact/61xTp1kft2Com36NY1c4kE, solution B): **a navy border (`#0B2C6B`) just outside the
+    sheet**, on the board AND on the small sheet map next to the label (`LabelPreview.DrawSheetMap`). Outside, like the
+    ring around the shown label, so it never covers a label at the edge; the shadow lies below the border. Its
+    thickness grows with the drawn sheet (Daan: "2px", "scale accordingly to the size"): 2 px at 100% for a sheet drawn
+    900 px long (about the board in a full window; 3 px at 150%), thinner on a smaller sheet, never under 1 pixel; whole
+    pixels without smoothing, so it is a sharp line (`LabelPreview.SheetBorderWidth`). 6 new tests.
+  - **The sheet tile below the label shows the sheet name** (column `SHEET` of the label-csv, e.g. `Melamine_08#01`, the
+    same name as in the file tile on the left) below "mm" (`LabelItem.SheetName`); nothing for a label-xml.
+- **The Magic parameters popup reworked** (Daan, after the first and second build):
+  - **Radio buttons instead of drop-downs** for `NumberOfColumns`, `SheetRotationInViewer`, `LabelDirection` and
+    `SheetReferenceCorner` (still DSSClient's four Dutch names): the choices one under the other in the right column
+    (`RadioChoices`, `FluentRadioButton`: a navy circle, a navy dot when chosen, the look of the check boxes; a long text
+    wraps, it is never cut off). Tab goes to the chosen choice, the arrow keys move between the choices.
+  - `LabelCsvFolder` is **only shown while "3" columns is chosen**; the rows below move up. The folder in the box is kept
+    and saved either way.
+  - `RowHeightCSV` is a **slider** instead of a number box: 100 % in the middle (with a small mark), 70 % at the left end,
+    200 % at the right end (50 % and 300 % until the tenth build) (each half its own scale), steps of 10, the value written at its right; the part between 100 %
+    and the value in navy; arrow keys ±10, Home / End to the ends, a double click back to 100 %. A value between two
+    steps from a hand edit (155) is kept until the slider is moved.
+  - The group titles (WEERGAVE / AFDRUKKEN / MACHINE …) are **1.5 times larger** (Daan).
+  - The explanation of `NumberOfColumns` describes **both** choices, one line each (2: chosen at the top with Browse;
+    3: the files of one folder as tiles on the left, with a search box, one click opens a file).
+  - **A new row `PrinterName`**, first under AFDRUKKEN (Daan: "select the printer name to use"): a drop-down (not radio
+    buttons: a PC can have many printers) with "Windows default printer" (= empty) and the installed printers; a printer
+    in settings.json that is not installed is kept as "… (not installed)". It is the same setting the Windows print
+    dialog already remembers, so it stays a setting of the WINDOW (the window wins for it): the popup's Save writes it
+    the way the window does (`MainForm.SaveMagicParameters`), after the other values.
+  - The white panel has **square corners** (Daan: the square scroll bar at its right edge looked wrong in a rounded panel;
+    `RoundedWhitePanel` became `WhiteRowsPanel`).
+- **A new refresh sign**, redrawn twice (Daan: the first one had a thinner line than the folder and an odd arrow; the
+  second, with an open arrow head of two short lines, was "still not very nice"; he pointed at a classic flat "refresh
+  arrow" icon on vectorstock, whose page could not be read, so it was drawn in that usual style, not copied): a thick
+  circle that turns clockwise (↻), open at the top right, with a SOLID triangle arrow head at the top pointing into the
+  gap. The circle's line is the folder's pen and the picture is as high as the folder's, so both signs get the same line
+  thickness and size on the screen.
+- Daan's idea (2026-12-25), from his mockup "DssLabelTemplate 3 columns" (claude.ai Design,
+  https://claude.ai/artifact/Xa4mDfbuPpadgoNNuJwVXw): instead of Browse for every label-csv, a first column that shows the
+  label folder like a card view in Windows Explorer; one click opens a file. Asked so the operator at the unload belt finds
+  the right board quickly (each tile shows its sheet), also because "the last file printed by Duivestein" is usually a few
+  boards ahead of the panel in his hands (the PrintServer idea was parked).
+- Two new **Magic parameters**, at the top of DISPLAY (Daan: "under DISPLAY, where the 2 or 3 column mode can be done"):
+  - `NumberOfColumns`: `2` (default, as before) or `3`. Anything else in settings.json is 2.
+  - `LabelCsvFolder`: the folder of the label-csv files, default `Z:\Duivestein\Label` (TsDssConverter's label folder);
+    a field with a folder button. An empty value is the default folder.
+- **The 3-column view** (`CsvFolderColumn.cs`, logic in `CsvFolder.cs`): the label-csv line at the top (path box +
+  Browse) is gone; a first column, 330 px at 100% (narrower, not under 240, in a small window), shows:
+  - "Label-csv" and the number of files; the folder with a grey **folder button** (Windows' folder dialog) and a grey
+    **refresh button**; typing a folder + Enter works too. **Another folder is saved in settings.json at once** (Daan:
+    "Folder should always change permanently"), the same way as the Magic parameters (only that value changes).
+  - a **search box** (Daan: yes, no setting): filters on file name, sheet or part ID; a barcode scanner can type into
+    it; Enter opens the file when only one is left, Esc empties it. In the Tab order instead of the csv path box.
+  - the **tiles**, newest first, grouped TODAY / YESTERDAY / OLDER, one per row (Daan: "fine for now"): a plain page
+    sign with a folded corner (Daan: like Maestro's file list; the mockup's "CSV" badge looked busy), the file name in
+    bold, "{SHEET} · {n} labels" and the date and time of the file. The open file's tile is light blue with navy text.
+    One click opens the file (as Browse did: the table is shown). Next to a label-xml the tiles are pale and do nothing.
+    A file that cannot be read (being written) says so; a folder that cannot be reached says so instead of tiles.
+  - The folder is read on a background thread when the column is shown, every 10 s while it is shown, and with refresh;
+    each file only once (a cache by date and size), so a folder with many old files stays quick.
+- The CSV / board switch and the two other columns work as before.
+- 309 tests (was 269): `CsvFolderTests` (reading, cache, file in use, search, groups, the two settings),
+  `ThreeColumnViewTests` (layout in three languages and the smallest window, tiles, click, search + Enter, label-xml,
+  unreachable folder, the folder saved in settings.json, Tab order, switching back to 2 columns), and the existing
+  settings / Magic parameters tests for the two new settings; the radio buttons (in three languages, in the narrowest
+  popup: no text cut off, a click is what Save takes), the folder row hidden with 2 columns, the slider (100 % in the
+  middle, steps of 10, the keys), the printer drop-down, the two-line explanation of the number of columns.
+- Rendered at a real 150% and 175% (Daan's two monitors at that moment), in English, Dutch and French, CSV and board
+  mode, the smallest window, and the Magic parameters.
+- `program-folder\README.md` explains the two settings and that the printer is in the Magic parameters now (a README
+  already in `C:\DssLabelTemplate` is not replaced).
+
 ## 2.0.2 — 2026-12-25 — safer saving, quotes in the label-csv
 
 - Delivery file: `dist\v2.0.2\DssLabelTemplate.exe`, 54,589,738 bytes, file version 2.0.2.0, SHA-256

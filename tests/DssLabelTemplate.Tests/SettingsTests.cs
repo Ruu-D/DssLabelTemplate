@@ -19,8 +19,42 @@ public class SettingsTests
     private static readonly string[] HandEditedSettings =
     {
         "SheetRotationInViewer", "ShowLabelRotation", "PrintLabelWithRotation", "HideWindowsPrintDialog", "LabelDirection",
-        "SheetReferenceCorner", "ShowBoardByDefault", "RowHeightCSV",
+        "SheetReferenceCorner", "ShowBoardByDefault", "RowHeightCSV", "NumberOfColumns", "LabelCsvFolder",
+        "CncSideInBoardView", "RowHeightCSVFolder",
     };
+
+    [Theory]
+    [InlineData(0.3, 0.3)]
+    [InlineData(0.05, 0.2)] // too narrow or too wide (edited by hand): back to 20%
+    [InlineData(0.9, 0.2)]
+    public void FolderColumnShare_Is20PercentByDefault_AndAnImpossibleOneIsBackTo20(double written, double loaded)
+    {
+        using var folder = new TempFolder();
+        string path = folder.File("settings.json");
+        Assert.Equal(0.2, new AppSettings().FolderColumnShare);
+
+        File.WriteAllText(path, "{ \"FolderColumnShare\": " + written.ToString(System.Globalization.CultureInfo.InvariantCulture) + " }");
+
+        Assert.Equal(loaded, SettingsStore.Load(path).FolderColumnShare);
+    }
+
+    [Theory]
+    [InlineData("Left", "Left")]
+    [InlineData(" right ", "Right")]
+    [InlineData("TOP", "Top")]
+    [InlineData("None", "None")]
+    [InlineData("Bottom", "None")]   // not a side the board offers: no sign
+    [InlineData("", "None")]
+    public void CncSideInBoardView_IsNoneByDefault_AndAHandEditIsWrittenBackWithItsOwnName(string written, string loaded)
+    {
+        using var folder = new TempFolder();
+        string path = folder.File("settings.json");
+        Assert.Equal(CncSide.None, new AppSettings().CncSide);
+
+        File.WriteAllText(path, "{ \"CncSideInBoardView\": \"" + written + "\" }");
+
+        Assert.Equal(loaded, SettingsStore.Load(path).CncSideInBoardView);
+    }
 
     [Fact]
     public void RowHeightCSV_Is100ByDefault_AndIsSavedAndLoaded()
@@ -37,16 +71,34 @@ public class SettingsTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(49)]
-    [InlineData(301)]
+    [InlineData(69)]   // the range is 70 – 200 since the ninth 2.1.0 build (Daan)
+    [InlineData(201)]
+    [InlineData(250)]  // allowed before (50 – 300)
     [InlineData(1000)]
-    public void AnImpossibleRowHeightCSV_IsBackTo100(int percent)
+    public void AnImpossibleRowHeightCSV_OrRowHeightCSVFolder_IsBackTo100(int percent)
     {
         using var folder = new TempFolder();
         string path = folder.File("settings.json");
-        File.WriteAllText(path, "{ \"RowHeightCSV\": " + percent + " }");
+        File.WriteAllText(path, "{ \"RowHeightCSV\": " + percent + ", \"RowHeightCSVFolder\": " + percent + " }");
 
-        Assert.Equal(100, SettingsStore.Load(path).RowHeightCSV);
+        AppSettings read = SettingsStore.Load(path);
+        Assert.Equal(100, read.RowHeightCSV);
+        Assert.Equal(100, read.RowHeightCSVFolder);
+    }
+
+    [Theory]
+    [InlineData(70)]
+    [InlineData(200)]
+    public void TheEndsOfTheRange_AreKept(int percent)
+    {
+        using var folder = new TempFolder();
+        string path = folder.File("settings.json");
+        File.WriteAllText(path, "{ \"RowHeightCSV\": " + percent + ", \"RowHeightCSVFolder\": " + percent + " }");
+
+        AppSettings read = SettingsStore.Load(path);
+        Assert.Equal(percent, read.RowHeightCSV);
+        Assert.Equal(percent, read.RowHeightCSVFolder);
+        Assert.Equal(100, new AppSettings().RowHeightCSVFolder);
     }
 
     [Fact]
@@ -64,7 +116,7 @@ public class SettingsTests
 
     private static readonly string[] WindowSettings =
     {
-        "Language", "LastFile", "LastCsvFile", "LabelLength", "LabelWidth", "PrinterName", "EditorColumnShare", "CsvColumnOrder",
+        "Language", "LastFile", "LastCsvFile", "LabelLength", "LabelWidth", "PrinterName", "EditorColumnShare", "FolderColumnShare", "CsvColumnOrder",
         "WindowLeft", "WindowTop", "WindowWidth", "WindowHeight", "WindowMaximized", "XmlFileLineFolded", "CsvFileLineFolded",
     };
 
@@ -93,7 +145,8 @@ public class SettingsTests
         var fromPopup = new AppSettings
         {
             SheetRotationInViewer = 90, ShowLabelRotation = true, PrintLabelWithRotation = true, HideWindowsPrintDialog = true,
-            LabelDirection = AppSettings.Clockwise, SheetReferenceCorner = "Rechtsonder", ShowBoardByDefault = true, RowHeightCSV = 250,
+            LabelDirection = AppSettings.Clockwise, SheetReferenceCorner = "Rechtsonder", ShowBoardByDefault = true, RowHeightCSV = 180, RowHeightCSVFolder = 130,
+            NumberOfColumns = 3, LabelCsvFolder = @"C:\Labels", CncSideInBoardView = "Left",
             Language = "fr",
         };
         SettingsStore.SaveHandEditedSettings(path, new AppSettings(), fromPopup);
